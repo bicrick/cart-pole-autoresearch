@@ -8,7 +8,7 @@ import { applyEmbedTheme, bindTheme } from "./theme.js";
 import { startRemoteLoop } from "./remote-loop.js";
 import { loadMppiActor } from "./mppi/load.js";
 import { runBench } from "./mppi/bench.js";
-import { createReel } from "./embed-reel.js";
+import { createReel, REEL_PLANT } from "./embed-reel.js";
 
 const page = document.querySelector(".page");
 const canvas = document.getElementById("stage");
@@ -24,7 +24,8 @@ const ctx = canvas.getContext("2d");
 const camera = createCamera();
 const input = createInput(canvas, camera);
 
-let plant = PLANTS[plantFromHash()];
+// The embed reel owns the plant, so a stale #hash in the host page cannot change it.
+let plant = PLANTS[new URLSearchParams(window.location.search).has("embed") ? REEL_PLANT : plantFromHash()];
 let currentGoal = plant.defaultGoal;
 let policyOn = false;
 let policyReady = false;
@@ -276,7 +277,7 @@ async function loadPlantPolicy(next) {
   return { nextPolicy, nextConstants, ready };
 }
 
-const reel = EMBED ? createReel({ startPlant: plant.id }) : null;
+const reel = EMBED ? createReel() : null;
 let reelAt = performance.now();
 let reelBusy = false;
 
@@ -293,7 +294,8 @@ async function advanceReel(next) {
 function onPlantFrame({ state, tips, pointer, force, goalId, policyOn: driving, visual }) {
   if (reel && started && loop) {
     const now = performance.now();
-    const dt = now - reelAt;
+    // A hidden tab pauses frames; clamp so coming back does not skip a target.
+    const dt = Math.min(100, now - reelAt);
     reelAt = now;
     if (!reelBusy) {
       const next = reel.tick(dt, plant.atGoal(state, goalId));
@@ -408,6 +410,7 @@ async function boot() {
     policyBtn.addEventListener("click", () => setPolicyOn(!policyOn));
   }
   window.addEventListener("hashchange", () => {
+    if (EMBED) return;
     const id = plantFromHash();
     const dir = Math.sign(PLANT_ORDER.indexOf(id) - PLANT_ORDER.indexOf(plant.id)) || 1;
     if (id !== plant.id) switchPlant(id, dir);
