@@ -16,7 +16,7 @@ export const WGSL_COMMON = /* wgsl */ `
 struct Cfg {
   n: u32, T: u32, mode: u32, seed: u32,
   sigma: f32, sigmaWide: f32, wideFrom: u32, beta: f32,
-  lim: f32, pad0: f32, pad1: f32, pad2: f32,
+  lim: f32, priorFrom: u32, priorModes: u32, priorSig: f32,
 };
 
 @group(0) @binding(0) var<uniform> cfg: Cfg;
@@ -230,6 +230,19 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   if (cfg.mode == 0u) {
     if (i == 0u) {
       for (var t: u32 = 0u; t < T; t = t + 1u) { samples[off + t] = clamp(U[t], -cfg.lim, cfg.lim); }
+    } else if (cfg.priorModes > 0u && i >= cfg.priorFrom) {
+      let rel = i - cfg.priorFrom;
+      let baseOff = (1u + (rel % cfg.priorModes)) * T;
+      if (rel < cfg.priorModes) {
+        for (var t: u32 = 0u; t < T; t = t + 1u) { samples[off + t] = clamp(U[baseOff + t], -cfg.lim, cfg.lim); }
+      } else {
+        let sc = sqrt(1.0 - cfg.beta * cfg.beta);
+        var e = gauss(i, 0u);
+        for (var t: u32 = 0u; t < T; t = t + 1u) {
+          if (t > 0u) { e = cfg.beta * e + sc * gauss(i, t); }
+          samples[off + t] = clamp(U[baseOff + t] + cfg.priorSig * e, -cfg.lim, cfg.lim);
+        }
+      }
     } else {
       let sig = select(cfg.sigma, cfg.sigmaWide, i >= cfg.wideFrom);
       let sc = sqrt(1.0 - cfg.beta * cfg.beta);

@@ -14,6 +14,7 @@
  * `n` adapts so a replan fits `budgetMs` (default: one knot of wall time).
  */
 import { LAYOUTS, toParams } from "./params.js";
+import { loadPrior } from "./prior.js";
 
 const TWO_PI = 2 * Math.PI;
 const LAMBDAS = Array.from({ length: 25 }, (_, i) => 10 ** (-4 + (4 * i) / 24));
@@ -154,19 +155,34 @@ export function createMppiController(spec, evaluator, opts = {}) {
   let lastN = n;
 
   const tmpSample = new Float64Array(T);
-  async function optimize(g, s0, U) {
-    const params = goals[g];
-    const hold = holding(params, cfg, s0);
-    const k = hold ? cfg.hold_samples : n;
-    lastN = k;
+  const plantId = spec.plant || "";
+  const priors = new Map();
+  function getPrior(goalId) {
+    if (!plantId || !spec.n_links || spec.n_links < 4) return null;
+    if (!priors.has(goalId)) {
+      priors.set(goalId, null);
+      loadPrior(plantId, goalId).then((runner) => {
+        if (runner) priors.set(goalId, runner);
+      });
+    }
+    return priors.get(goalId);
+  }
+
+  function goalDistance(params, s) {
+    let d = 0;
+    params.layout.angles.forEach((i, j) => {
+      d += 1 - Math.cos(s[i] - params.targets[j]);
+    });
+    return d;
+  }
+
+  async function optimizePass(params, g, s0, U, k, passOpts) {
     const mean = new Float64Array(T);
     const best = new Float64Array(T);
     let costs;
     let bi = 0;
     if (evaluator.evaluateCosts) {
-      // Fast WebGPU path: only read back costs (40x less GPU->CPU bandwidth) and
-      // reconstruct just the ~100 samples with non-zero weight on CPU.
-      const res = await evaluator.evaluateCosts(g, s0, U, k, (seed += 1));
+      const res = await evaluator.evaluateCosts(g, s0, U, k, (seed += 1), passOpts);
       costs = res.costs;
       const w = mppiWeights(costs, cfg.ess);
       for (let i = 0; i < k; i += 1) {
@@ -193,9 +209,29 @@ export function createMppiController(spec, evaluator, opts = {}) {
     }
     const cm = params.rollout(params.p, params.K, params.P, s0, 0, mean, 0, T);
     const cb = params.rollout(params.p, params.K, params.P, s0, 0, best, 0, T);
-    // samples[0] is the unperturbed previous plan.
     if (costs[0] <= cm && costs[0] <= cb) return U;
     return cm <= cb ? mean : best;
+  }
+
+  async function optimize(g, s0, U) {
+    const params = goals[g];
+    const hold = holding(params, cfg, s0);
+    const k = hold ? cfg.hold_samples : n;
+    lastN = k;
+    // On WebGPU with high sample counts (n >= 4096, seeking), run 2-pass annealed
+    // DIAL-MPPI (k/2 broad + neural prior -> k/2 sharp refinement) at the same GPU cost.
+    if (!hold && evaluator.evaluateCosts && k >= 4096 && spec.n_links >= 4) {
+      const prior = getPrior(g);
+      const usePrior = prior && goalDistance(params, s0) >= 0.6;
+      const k1 = Math.max(256, (k >> 1) & ~63);
+      const k2 = Math.max(256, k - k1);
+      const pass1Opts = usePrior
+        ? { sigmaScale: 1.25, priorPlans: prior.predict(s0), priorModes: prior.nModes, priorFrac: 0.2, priorSigmaScale: 0.65 }
+        : { sigmaScale: 1.25 };
+      const u1 = await optimizePass(params, g, s0, U, k1, pass1Opts);
+      return optimizePass(params, g, s0, u1, k2, { sigmaScale: 0.55 });
+    }
+    return optimizePass(params, g, s0, U, k, null);
   }
 
   function shifted(plan) {

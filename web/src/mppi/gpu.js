@@ -33,11 +33,12 @@ export async function createGpuEvaluator(spec) {
   const cfg = spec.mppi;
   const T = cfg.n_knots;
   const lim = 2 * spec.force_limit;
+  const MAX_PRIOR_MODES = 8;
   const uniform = device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const prmBuf = device.createBuffer({ size: kernel.LEN * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-  const uBuf = device.createBuffer({ size: T * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+  const uBuf = device.createBuffer({ size: (1 + MAX_PRIOR_MODES) * T * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
   const prm = new Float32Array(kernel.LEN);
-  const uF32 = new Float32Array(T);
+  const uF32 = new Float32Array((1 + MAX_PRIOR_MODES) * T);
   const cfgBytes = new ArrayBuffer(48);
   const cfgU32 = new Uint32Array(cfgBytes);
   const cfgF32 = new Float32Array(cfgBytes);
@@ -90,7 +91,7 @@ export async function createGpuEvaluator(spec) {
   let outCosts = new Float32Array(0);
   let queue = Promise.resolve();
 
-  async function run(goal, s0, U, n, seed, plans, readBackSamples = true) {
+  async function run(goal, s0, U, n, seed, plans, readBackSamples = true, opts = null) {
     ensure(n);
     const g = goals[goal];
     prm.set(g.p, 0);
@@ -98,19 +99,35 @@ export async function createGpuEvaluator(spec) {
     prm.set(g.P, kernel.P);
     prm.set(s0, kernel.S0);
     for (let t = 0; t < T; t += 1) uF32[t] = U[t];
+    const priorPlans = opts?.priorPlans ?? null;
+    const priorModes = priorPlans ? Math.min(MAX_PRIOR_MODES, opts.priorModes | 0) : 0;
+    const priorFrac = priorModes > 0 ? (opts?.priorFrac ?? 0.2) : 0;
+    const sigmaScale = opts?.sigmaScale ?? 1.0;
+    const sig = cfg.sigma * sigmaScale;
+    const sigWide = cfg.sigma_wide * sigmaScale;
+    const kPrior = priorModes > 0 ? Math.max(priorModes, Math.round(priorFrac * n)) : 0;
+    const priorFrom = n - kPrior;
+    const kBase = priorFrom;
+    const wideFrom = kBase - Math.round(cfg.wide_frac * kBase);
+    const priorSig = sig * (opts?.priorSigmaScale ?? 0.65);
+    if (priorModes > 0) {
+      uF32.set(priorPlans.subarray(0, priorModes * T), T);
+    }
     device.queue.writeBuffer(prmBuf, 0, prm);
-    device.queue.writeBuffer(uBuf, 0, uF32);
+    device.queue.writeBuffer(uBuf, 0, uF32, 0, (1 + priorModes) * T);
     const seedU32 = seed >>> 0;
-    const wideFrom = n - Math.round(cfg.wide_frac * n);
     cfgU32[0] = n;
     cfgU32[1] = T;
     cfgU32[2] = plans ? 1 : 0;
     cfgU32[3] = seedU32;
-    cfgF32[4] = cfg.sigma;
-    cfgF32[5] = cfg.sigma_wide;
+    cfgF32[4] = sig;
+    cfgF32[5] = sigWide;
     cfgU32[6] = wideFrom;
     cfgF32[7] = cfg.noise_beta;
     cfgF32[8] = lim;
+    cfgU32[9] = priorFrom;
+    cfgU32[10] = priorModes;
+    cfgF32[11] = priorSig;
     device.queue.writeBuffer(uniform, 0, cfgBytes);
     if (plans) device.queue.writeBuffer(samplesBuf, 0, Float32Array.from(plans));
 
@@ -142,7 +159,7 @@ export async function createGpuEvaluator(spec) {
     const costs = outCosts.subarray(0, n);
     costs.set(new Float32Array(readCosts.getMappedRange(0, n * 4)));
     readCosts.unmap();
-    const uSnap = Float32Array.from(uF32);
+    const uSnap = Float32Array.from(uF32.subarray(0, (1 + priorModes) * T));
     const reconstruct = (i, out) => {
       if (i === 0) {
         for (let t = 0; t < T; t += 1) {
@@ -151,11 +168,29 @@ export async function createGpuEvaluator(spec) {
         }
         return out;
       }
-      const sig = i >= wideFrom ? cfg.sigma_wide : cfg.sigma;
+      if (priorModes > 0 && i >= priorFrom) {
+        const rel = i - priorFrom;
+        const baseOff = (1 + (rel % priorModes)) * T;
+        if (rel < priorModes) {
+          for (let t = 0; t < T; t += 1) {
+            const v = uSnap[baseOff + t];
+            out[t] = v < -lim ? -lim : v > lim ? lim : v;
+          }
+          return out;
+        }
+        let e = gauss(seedU32, i, 0);
+        for (let t = 0; t < T; t += 1) {
+          if (t > 0) e = cfg.noise_beta * e + arScale * gauss(seedU32, i, t);
+          const v = uSnap[baseOff + t] + priorSig * e;
+          out[t] = v < -lim ? -lim : v > lim ? lim : v;
+        }
+        return out;
+      }
+      const sScale = i >= wideFrom ? sigWide : sig;
       let e = gauss(seedU32, i, 0);
       for (let t = 0; t < T; t += 1) {
         if (t > 0) e = cfg.noise_beta * e + arScale * gauss(seedU32, i, t);
-        const v = uSnap[t] + sig * e;
+        const v = uSnap[t] + sScale * e;
         out[t] = v < -lim ? -lim : v > lim ? lim : v;
       }
       return out;
@@ -174,15 +209,15 @@ export async function createGpuEvaluator(spec) {
     backend: "webgpu",
     adapter: adapter.info?.description || adapter.info?.vendor || "gpu",
     evaluate(goal, s0, U, n, seed) {
-      return serialized(() => run(goal, s0, U, n, seed, null, true));
+      return serialized(() => run(goal, s0, U, n, seed, null, true, null));
     },
     /** Fast path: read back costs only (40x less GPU->CPU copy) + reconstruct weighted samples on CPU. */
-    evaluateCosts(goal, s0, U, n, seed) {
-      return serialized(() => run(goal, s0, U, n, seed, null, false));
+    evaluateCosts(goal, s0, U, n, seed, opts = null) {
+      return serialized(() => run(goal, s0, U, n, seed, null, false, opts));
     },
     /** Score given plans (row-major [n, T]) from s0: parity tests. */
     score(goal, s0, plans, n) {
-      return serialized(() => run(goal, s0, new Float32Array(T), n, 0, plans, true));
+      return serialized(() => run(goal, s0, new Float32Array(T), n, 0, plans, true, null));
     },
     terminate() {
       device.destroy();

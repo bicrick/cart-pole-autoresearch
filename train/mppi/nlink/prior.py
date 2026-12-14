@@ -363,6 +363,37 @@ def cmd_eval(args) -> int:
     return 0
 
 
+def cmd_export_json(args) -> int:
+    import json
+
+    model, ckpt = load_prior(args.prior)
+    if ckpt.get("residual"):
+        raise SystemExit("export-json currently supports standard 3-layer MLP priors (non-residual)")
+    layers = []
+    for mod in model.net:
+        if isinstance(mod, nn.Linear):
+            # Round to 4 decimals (~1e-4 precision) to keep JSON compact (~120 KB).
+            layers.append({
+                "w": [[round(float(x), 4) for x in row] for row in mod.weight.detach().tolist()],
+                "b": [round(float(x), 4) for x in mod.bias.detach().tolist()],
+            })
+    payload = {
+        "n_links": ckpt["n"],
+        "goal": ckpt["goal"],
+        "n_knots": ckpt["n_knots"],
+        "n_modes": ckpt["n_modes"],
+        "hidden": ckpt["hidden"],
+        "force_limit": ckpt["force"],
+        "val_rmse": round(float(ckpt.get("val_rmse", 0.0)), 3),
+        "layers": layers,
+    }
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(payload, separators=(",", ":")))
+    print(f"Exported browser prior to {out} ({out.stat().st_size / 1024:.1f} KB)")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -407,11 +438,17 @@ def main() -> int:
     e.add_argument("--backend", default="cuda")
     e.add_argument("--seed", type=int, default=7)
 
+    x = sub.add_parser("export-json")
+    x.add_argument("--prior", required=True)
+    x.add_argument("--out", required=True)
+
     args = ap.parse_args()
     if args.cmd == "collect":
         return cmd_collect(args)
     if args.cmd == "train":
         return cmd_train(args)
+    if args.cmd == "export-json":
+        return cmd_export_json(args)
     return cmd_eval(args)
 
 
