@@ -8,8 +8,8 @@
     "status": "TERMINATED"
   },
   "current_focus": {
-    "title": "Phase 3 — Local Dev Site Live with 5-Link (#penta, 32 states) & 6-Link (#hexa, 64 states) + Slider UX",
-    "detail": "Exported penta.json (32 goals) & hexa.json (64 goals), verified 1e-15 Python<->JS parity on n=5 and n=6, built the state slider + per-link U/D toggle picker, terminated RunPod pod to pause billing, and launched local Vite dev server on http://localhost:5173."
+    "title": "LIVE — Vercel HTTPS Preview Deployed (WebGPU 40x Less Readback, 65k Samples, 1–6 Links + Custom Slider)",
+    "detail": "Deployed preview https://cart-pole-autoresearch-pvc716twx-bicricks-projects.vercel.app (and local http://localhost:5173). All parity tests pass (double 32/32, n=4/5/6 5.7e-16..1.5e-15). Ready for --prod whenever you give the word."
   },
   "training_curves": [
     {
