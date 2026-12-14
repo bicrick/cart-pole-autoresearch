@@ -504,10 +504,106 @@ body {
   color: var(--paper);
 }
 
-.goal-slider {
-  width: 130px;
-  accent-color: var(--link);
+.goal-slider-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.goal-nudge {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0 0.15rem;
+  font-family: var(--font-pixel);
+  font-size: 0.95rem;
+  line-height: 1;
+  color: var(--ink-muted);
   cursor: pointer;
+  transition: color 0.12s, transform 0.12s;
+}
+
+.goal-nudge:hover {
+  color: var(--link);
+}
+
+.goal-slider {
+  --pct: 0%;
+  appearance: none;
+  -webkit-appearance: none;
+  width: 136px;
+  height: 18px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  outline: none;
+}
+
+.goal-slider::-webkit-slider-runnable-track {
+  height: 2px;
+  border-radius: 0;
+  background: linear-gradient(
+    to right,
+    var(--link) 0%,
+    var(--link) var(--pct),
+    var(--rule) var(--pct),
+    var(--rule) 100%
+  );
+}
+
+.goal-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 9px;
+  height: 9px;
+  margin-top: -3.5px;
+  border-radius: 0;
+  border: 1.5px solid var(--link);
+  background: var(--paper);
+  transition: transform 0.12s ease-out, background 0.12s, border-color 0.12s;
+}
+
+.goal-slider:hover::-webkit-slider-thumb {
+  transform: scale(1.22);
+  background: var(--link);
+}
+
+.goal-slider:active::-webkit-slider-thumb {
+  transform: scale(1.15);
+  background: var(--ink);
+  border-color: var(--ink);
+}
+
+.goal-slider::-moz-range-track {
+  height: 2px;
+  border-radius: 0;
+  background: var(--rule);
+}
+
+.goal-slider::-moz-range-progress {
+  height: 2px;
+  border-radius: 0;
+  background: var(--link);
+}
+
+.goal-slider::-moz-range-thumb {
+  width: 9px;
+  height: 9px;
+  border-radius: 0;
+  border: 1.5px solid var(--link);
+  background: var(--paper);
+  transition: transform 0.12s ease-out, background 0.12s, border-color 0.12s;
+}
+
+.goal-slider:hover::-moz-range-thumb {
+  transform: scale(1.22);
+  background: var(--link);
+}
+
+.goal-slider:active::-moz-range-thumb {
+  background: var(--ink);
+  border-color: var(--ink);
 }
 
 .goal-count {

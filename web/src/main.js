@@ -104,7 +104,9 @@ function setGoal(goal) {
   const slider = goalsNav.querySelector(".goal-slider");
   if (slider) {
     const idx = plant.goalIds.indexOf(goal);
+    const max = Math.max(1, plant.goalIds.length - 1);
     slider.value = String(idx);
+    slider.style.setProperty("--pct", `${(idx / max) * 100}%`);
     const countEl = goalsNav.querySelector(".goal-count");
     if (countEl) countEl.textContent = `${idx + 1}/${plant.goalIds.length}`;
     [...goalsNav.querySelectorAll(".link-toggle")].forEach((btn, i) => {
@@ -157,6 +159,19 @@ function renderGoalButtons() {
       pills.append(btn);
     }
 
+    const sliderBox = document.createElement("div");
+    sliderBox.className = "goal-slider-box";
+
+    const prevBtn = document.createElement("button");
+    prevBtn.type = "button";
+    prevBtn.className = "goal-nudge";
+    prevBtn.textContent = "‹";
+    prevBtn.title = "Previous equilibrium";
+    prevBtn.addEventListener("click", () => {
+      begin();
+      cycleGoal(-1);
+    });
+
     const slider = document.createElement("input");
     slider.type = "range";
     slider.className = "goal-slider";
@@ -170,10 +185,22 @@ function renderGoalButtons() {
       if (plant.goalIds[idx]) setGoal(plant.goalIds[idx]);
     });
 
+    const nextBtn = document.createElement("button");
+    nextBtn.type = "button";
+    nextBtn.className = "goal-nudge";
+    nextBtn.textContent = "›";
+    nextBtn.title = "Next equilibrium";
+    nextBtn.addEventListener("click", () => {
+      begin();
+      cycleGoal(1);
+    });
+
+    sliderBox.append(prevBtn, slider, nextBtn);
+
     const countEl = document.createElement("span");
     countEl.className = "goal-count";
 
-    wrap.append(pills, slider, countEl);
+    wrap.append(pills, sliderBox, countEl);
     goalsNav.append(wrap);
     setGoal(currentGoal);
     return;

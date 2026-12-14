@@ -50,8 +50,9 @@ def link_fields(n: int) -> list[str]:
 def export(n: int = 4, overrides: dict | None = None) -> dict:
     p = NLinkPlant.load(n)
     sizes = SAMPLES.get(n, SAMPLES[4])
-    # The 8 / 25 N noise was tuned at 40 N; scale it with the force limit.
-    sigma = 8.0 * p.force_limit / 40.0
+    # Keep noise tight (8 / 25 N) on 5-6 link plants even at higher force limits;
+    # 4090 sweeps showed scaling sigma up to 16 N whips the outer links past the LQR basin.
+    sigma = 8.0 if n >= 5 else (8.0 * p.force_limit / 40.0)
     cfg = {
         **MPPI,
         "n_samples": sizes["full"],
