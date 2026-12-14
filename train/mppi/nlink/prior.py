@@ -54,24 +54,48 @@ def encode_state(s: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
 class PlanPriorNet(nn.Module):
     """Lightweight MLP: encoded state [2 + 3n] -> M candidate knot plans [M, n_knots]."""
 
-    def __init__(self, n_links: int, n_knots: int, n_modes: int = 4, hidden: int = 128, fmax: float = 40.0):
+    def __init__(self, n_links: int, n_knots: int, n_modes: int = 4, hidden: int = 128, fmax: float = 40.0, residual: bool = False):
         super().__init__()
         self.n_links = n_links
         self.n_knots = n_knots
         self.n_modes = n_modes
         self.fmax = float(fmax)
+        self.residual = residual
         in_dim = 2 + 3 * n_links
-        self.net = nn.Sequential(
-            nn.Linear(in_dim, hidden),
-            nn.SiLU(),
-            nn.Linear(hidden, hidden),
-            nn.SiLU(),
-            nn.Linear(hidden, n_modes * n_knots),
-        )
+        if residual:
+            self.in_proj = nn.Sequential(nn.Linear(in_dim, hidden), nn.LayerNorm(hidden), nn.SiLU())
+            self.block1 = nn.Sequential(nn.Linear(hidden, hidden), nn.LayerNorm(hidden), nn.SiLU(), nn.Linear(hidden, hidden))
+            self.block2 = nn.Sequential(nn.Linear(hidden, hidden), nn.LayerNorm(hidden), nn.SiLU(), nn.Linear(hidden, hidden))
+            self.out_proj = nn.Linear(hidden, n_modes * n_knots)
+            self.net = None
+        else:
+            self.net = nn.Sequential(
+                nn.Linear(in_dim, hidden),
+                nn.SiLU(),
+                nn.Linear(hidden, hidden),
+                nn.SiLU(),
+                nn.Linear(hidden, n_modes * n_knots),
+            )
 
     def forward(self, obs: torch.Tensor) -> torch.Tensor:
-        raw = self.net(obs).view(*obs.shape[:-1], self.n_modes, self.n_knots)
+        if self.residual:
+            h = self.in_proj(obs)
+            h = h + self.block1(h)
+            h = h + self.block2(h)
+            raw = self.out_proj(h).view(*obs.shape[:-1], self.n_modes, self.n_knots)
+        else:
+            raw = self.net(obs).view(*obs.shape[:-1], self.n_modes, self.n_knots)
         return torch.tanh(raw) * (1.5 * self.fmax)
+
+
+def load_prior(path: str | Path) -> tuple[PlanPriorNet, dict]:
+    ckpt = torch.load(path, map_location="cpu", weights_only=True)
+    model = PlanPriorNet(
+        ckpt["n"], ckpt["n_knots"], ckpt["n_modes"], ckpt["hidden"], ckpt["force"],
+        residual=bool(ckpt.get("residual", False)),
+    )
+    model.load_state_dict(ckpt["state_dict"])
+    return model, ckpt
 
 
 class PriorGuidedMPPI(NLinkMPPI):
@@ -149,7 +173,12 @@ def cmd_collect(args) -> int:
         backend=args.backend, seed=args.seed,
     )
     pk = pack(p, args.goal, knot=args.knot, gate_in=cfg.gate_in, gate_out=cfg.gate_out)
-    ctrl = NLinkMPPI(pk, p.n, args.force, cfg, device)
+    if args.init_prior:
+        init_model, _ = load_prior(args.init_prior)
+        ctrl = PriorGuidedMPPI(pk, p.n, args.force, cfg, device, init_model, prior_frac=args.prior_frac)
+        print(f"Bootstrapping collection with prior {args.init_prior} (frac={args.prior_frac})", flush=True)
+    else:
+        ctrl = NLinkMPPI(pk, p.n, args.force, cfg, device)
 
     swing_steps = round(args.swing_s / p.dt)
     hold_steps = round(args.hold_s / p.dt)
@@ -224,6 +253,13 @@ def cmd_train(args) -> int:
     targets = torch.tensor(goal_angles(goal), dtype=torch.float32, device=device)
     S = ckpt["states"].to(device)
     U = ckpt["plans"].to(device)
+    if args.mirror:
+        # Exact left-right mirror symmetry: negate x, xd, angles (about 0/pi), angular velocities, and forces.
+        S_mir = -S
+        U_mir = -U
+        S = torch.cat((S, S_mir), dim=0)
+        U = torch.cat((U, U_mir), dim=0)
+        print(f"Mirror augmentation enabled: {S.shape[0]} total (state, plan) pairs", flush=True)
     obs = encode_state(S, targets)
 
     N = obs.shape[0]
@@ -231,7 +267,7 @@ def cmd_train(args) -> int:
     n_val = max(1, int(0.1 * N))
     val_idx, tr_idx = perm[:n_val], perm[n_val:]
 
-    model = PlanPriorNet(n, n_knots, n_modes=args.modes, hidden=args.hidden, fmax=force).to(device)
+    model = PlanPriorNet(n, n_knots, n_modes=args.modes, hidden=args.hidden, fmax=force, residual=args.residual).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.epochs)
 
@@ -277,7 +313,7 @@ def cmd_train(args) -> int:
     torch.save({
         "n": n, "goal": goal, "n_knots": n_knots, "knot": ckpt["knot"],
         "horizon": ckpt["horizon"], "force": force,
-        "n_modes": args.modes, "hidden": args.hidden,
+        "n_modes": args.modes, "hidden": args.hidden, "residual": args.residual,
         "val_rmse": best_val, "state_dict": best_state or model.state_dict(),
     }, out)
     print(f"Saved prior to {out} (best val RMSE {best_val:.2f} N) in {time.time()-t0:.1f}s")
@@ -287,10 +323,8 @@ def cmd_train(args) -> int:
 @torch.no_grad()
 def cmd_eval(args) -> int:
     device = "cuda" if (args.backend == "cuda" and torch.cuda.is_available()) else "cpu"
-    ckpt = torch.load(args.prior, map_location="cpu", weights_only=True)
+    prior, ckpt = load_prior(args.prior)
     p = NLinkPlant.load(args.n, force_limit=ckpt["force"])
-    prior = PlanPriorNet(ckpt["n"], ckpt["n_knots"], ckpt["n_modes"], ckpt["hidden"], ckpt["force"])
-    prior.load_state_dict(ckpt["state_dict"])
 
     sigma = 8.0 * ckpt["force"] / 40.0
     cfg = NLinkMPPIConfig(
@@ -339,12 +373,16 @@ def main() -> int:
     c.add_argument("--hold-s", type=float, default=6.0)
     c.add_argument("--backend", default="cuda")
     c.add_argument("--seed", type=int, default=101)
+    c.add_argument("--init-prior", default="", help="optional prior ckpt to bootstrap data collection")
+    c.add_argument("--prior-frac", type=float, default=0.25)
     c.add_argument("--out", required=True)
 
     t = sub.add_parser("train")
     t.add_argument("--data", required=True)
     t.add_argument("--modes", type=int, default=4)
     t.add_argument("--hidden", type=int, default=128)
+    t.add_argument("--residual", action="store_true")
+    t.add_argument("--mirror", action=argparse.BooleanOptionalAction, default=True)
     t.add_argument("--epochs", type=int, default=50)
     t.add_argument("--batch-size", type=int, default=256)
     t.add_argument("--lr", type=float, default=1e-3)

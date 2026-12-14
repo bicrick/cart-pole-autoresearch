@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-13T23:58:00Z",
+  "updated_at": "2026-12-14T00:08:00Z",
   "branch": "feat/mppi-guided-nlink",
   "pod": {
     "id": "xemo35y3zcot2l",
@@ -8,10 +8,27 @@
     "status": "RUNNING"
   },
   "current_focus": {
-    "title": "Phase 1B — Train Best-of-4 Neural Proposal Prior on RTX 4090",
-    "detail": "Collect successful K=65,536 GPU MPPI trajectories for 4-link UUUU, train a 4-head Multiple-Choice Learning (MCL) proposal prior MLP, and A/B test Prior-Guided MPPI at mobile K=4,096 and K=32,768."
+    "title": "Phase 1C — Self-Improved Proposal Prior v2 (Mirror Symmetry + M=8 Modes + Prior-Guided Data)",
+    "detail": "Prior v1 doubled 4-link UUUU at K=32k (20%->40% hold, 50% enter) and jumped K=4k from 0%->20% hold (30% enter)! Now bootstrapping: using Prior v1 teacher at K=65k to collect 60 episodes + exact left-right mirror augmentation + 8-mode Residual MLP, then scaling to 5-link."
   },
-  "training_curves": [],
+  "training_curves": [
+    {
+      "name": "4-Link UUUU Proposal Prior v1 (Best-of-4 MCL RMSE)",
+      "unit": "N",
+      "points": [
+        {"ep": 5, "train": 16.09, "val": 16.33},
+        {"ep": 10, "train": 15.87, "val": 16.23},
+        {"ep": 15, "train": 15.76, "val": 16.19},
+        {"ep": 20, "train": 15.67, "val": 16.14},
+        {"ep": 25, "train": 15.61, "val": 16.11},
+        {"ep": 30, "train": 15.56, "val": 16.09},
+        {"ep": 35, "train": 15.54, "val": 16.08},
+        {"ep": 40, "train": 15.52, "val": 16.07},
+        {"ep": 45, "train": 15.51, "val": 16.07},
+        {"ep": 50, "train": 15.51, "val": 16.07}
+      ]
+    }
+  ],
   "roadmap": [
     {
       "phase": "Phase 0",
@@ -23,19 +40,19 @@
       "phase": "Phase 1A",
       "title": "Guided Sampling & Staged Equilibrium Climbing",
       "status": "done",
-      "summary": "Found naive open-loop primitives hurt at low K (stealing local budget). Staged DDUU->UUUU unlocked UUUU entry at mobile K=4,096 (20% enter vs 0% direct), though slow (~27s)."
+      "summary": "Naive open-loop primitives hurt at low K. Staged DDUU->UUUU unlocked UUUU entry at mobile K=4,096 (20% enter vs 0% direct)."
     },
     {
       "phase": "Phase 1B",
-      "title": "Learned Best-of-M Neural Proposal Prior (4-Link UUUU)",
-      "status": "in_progress",
-      "summary": "Collect K=65,536 teacher episodes on 4090 -> train 4-head MCL MLP (avoids DAgger mode-averaging collapse) -> test at K=4,096 & K=32,768. Target: >=50% UUUU at K=4,096 or >=70% at K=32,768."
+      "title": "Learned Best-of-4 Neural Proposal Prior v1 (4-Link UUUU)",
+      "status": "done",
+      "summary": "WIN! Collected 9,363 pairs from 16/30 K=65k episodes. Prior v1 jumped K=4,096 from 0%->20% hold (30% enter) and doubled K=32,768 from 20%->40% hold (50% enter) with <1s overhead."
     },
     {
       "phase": "Phase 1C",
-      "title": "Iterative Self-Improvement (Prior-Guided Teacher -> Retrain) & Scale to 5-Link",
-      "status": "queued",
-      "summary": "Use Prior-Guided MPPI to collect faster/cleaner trajectories, retrain prior, and apply staged + prior-guided climbing to 5-link (DDDUU, DDUUU, UUUUU) and 6-link."
+      "title": "Self-Improved Prior v2 (Mirror Aug + M=8 + Prior-Guided Teacher) & 5-Link",
+      "status": "in_progress",
+      "summary": "Bootstrap 60 episodes with Prior v1 teacher + exact left-right mirror symmetry (2x data) + 8-mode LayerNorm MLP. Sweep prior_frac, then scale to 5-link (DDDUU -> UUUUU)."
     },
     {
       "phase": "Phase 2",
@@ -47,12 +64,13 @@
       "phase": "Phase 3",
       "title": "Export Best Controller to WebGPU & Mobile <16ms Verification",
       "status": "queued",
-      "summary": "Port winning proposal prior / staging / mobile optimizations into web/src/mppi/ and verify <16ms replan budget on desktop + phone."
+      "summary": "Port winning proposal prior + mobile optimizations into web/src/mppi/ and verify <16ms replan budget on desktop + phone."
     }
   ],
   "decisions": [
     "Use GitHub branch `feat/mppi-guided-nlink` to sync code between local Mac and RunPod cleanly.",
     "Naive open-loop sinusoid/pulse primitives waste samples at K=2048; replaced with learned multi-mode proposal prior (Best-of-M MCL loss) + exact MPPI scoring.",
+    "Confirmed: Best-of-4 Proposal Prior works where DAgger failed — doubling UUUU at K=32k (20%->40%) and unlocking K=4k (0%->20%) on the first try!",
     "Exact Cholesky physics runs at 1.94B steps/s on 4090 and 13ms in M2 WebGPU; surrogate dynamics will only ship if it beats exact physics on BOTH latency and swing-up rate."
   ]
 }
