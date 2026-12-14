@@ -11,15 +11,21 @@ function silu(x) {
   return x / (1 + Math.exp(-x));
 }
 
-export function createPriorRunner(spec) {
+export function createPriorRunner(spec, goalOverride = null) {
   const n = spec.n_links;
   const T = spec.n_knots;
   const M = spec.n_modes;
   const H = spec.hidden;
   const scaleOut = 1.5 * spec.force_limit;
-  const inDim = 2 + 3 * n;
+  const goalCond = Boolean(spec.goal_conditioned);
+  const inDim = goalCond ? 2 + 4 * n : 2 + 3 * n;
+  const goalStr = goalOverride || spec.goal || "U".repeat(n);
   const targets = new Float32Array(n);
-  for (let i = 0; i < n; i += 1) targets[i] = spec.goal[i] === "U" ? 0 : Math.PI;
+  const goalBits = new Float32Array(n);
+  for (let i = 0; i < n; i += 1) {
+    targets[i] = goalStr[i] === "U" ? 0 : Math.PI;
+    goalBits[i] = goalStr[i] === "U" ? 1 : -1;
+  }
 
   // Flatten weights into contiguous Float32Arrays for cache-friendly matmuls.
   const layers = spec.layers.map((L) => {
@@ -61,6 +67,7 @@ export function createPriorRunner(spec) {
         obs[2 + i] = Math.cos(th);
         obs[2 + n + i] = Math.sin(th);
         obs[2 + 2 * n + i] = s0[3 + 2 * i] / 20.0;
+        if (goalCond) obs[2 + 3 * n + i] = goalBits[i];
       }
       matvec(layers[0], obs, h1, silu);
       matvec(layers[1], h1, h2, silu);
@@ -72,15 +79,26 @@ export function createPriorRunner(spec) {
 }
 
 const cache = new Map();
+const sharedSpecCache = new Map();
 
-/** Lazy-load a per-(plant, goal) proposal prior if one exists in /mppi/priors/. */
+function fetchJson(url) {
+  return fetch(url)
+    .then((r) => (r.ok && (r.headers.get("content-type") || "").includes("json") ? r.json() : null))
+    .catch(() => null);
+}
+
+/** Lazy-load a per-(plant, goal) prior, falling back to a goal-conditioned `{plant}-all.json`. */
 export async function loadPrior(plantId, goalId) {
   const key = `${plantId}-${goalId}`;
   if (cache.has(key)) return cache.get(key);
-  const p = fetch(`/mppi/priors/${key}.json`)
-    .then((r) => (r.ok && (r.headers.get("content-type") || "").includes("json") ? r.json() : null))
-    .then((spec) => (spec && spec.layers ? createPriorRunner(spec) : null))
-    .catch(() => null);
+  const p = fetchJson(`/mppi/priors/${key}.json`).then(async (spec) => {
+    if (spec && spec.layers) return createPriorRunner(spec, goalId);
+    if (!sharedSpecCache.has(plantId)) {
+      sharedSpecCache.set(plantId, fetchJson(`/mppi/priors/${plantId}-all.json`));
+    }
+    const shared = await sharedSpecCache.get(plantId);
+    return shared && shared.layers ? createPriorRunner(shared, goalId) : null;
+  });
   cache.set(key, p);
   return p;
 }
