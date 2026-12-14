@@ -127,6 +127,10 @@ class PriorGuidedMPPI(NLinkMPPI):
         k_prior = max(self.prior.n_modes, int(round(self.prior_frac * k)))
         k_base = k - k_prior
 
+        # Proximity gate: once near the LQR catch basin (d < 0.6), use 100% local
+        # refinement around U instead of injecting global prior modes.
+        near = (self.distance(s0) < 0.6).view(b, 1, 1)
+
         # Predict M candidate plans once per replan (<0.05 ms on GPU).
         obs = encode_state(s0, self.targets)
         mu_plans = self.prior(obs)  # [B, M, T]
@@ -139,8 +143,11 @@ class PriorGuidedMPPI(NLinkMPPI):
             base_samples = U.unsqueeze(1) + self._noise(b, k_base, scale_mult=mult)
             z_p = _ar1(torch.randn(b, k_prior, self.cfg.n_knots, device=self.device, generator=self.gen), self.cfg.noise_beta)
             # Keep the M exact predicted plans unperturbed in the first M prior slots.
+            z_p_near = z_p.clone()
             z_p[:, :m] = 0.0
-            prior_samples = prior_base + (self.prior_sigma_scale * self.cfg.sigma * mult) * z_p
+            prior_far = prior_base + (self.prior_sigma_scale * self.cfg.sigma * mult) * z_p
+            prior_near = U.unsqueeze(1) + (0.5 * self.cfg.sigma * mult) * z_p_near
+            prior_samples = torch.where(near, prior_near, prior_far)
             samples = torch.cat((base_samples, prior_samples), dim=1).clamp(-lim, lim)
 
             S = self.rollout_costs(s0, samples.reshape(b * k, -1), k).view(b, k)
