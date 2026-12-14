@@ -222,7 +222,7 @@ export function createMppiController(spec, evaluator, opts = {}) {
     // with proximity-gated Best-of-4 neural proposal prior (frac=0.12 when d >= 0.6).
     if (!hold && evaluator.evaluateCosts && spec.n_links >= 4) {
       const prior = getPrior(g);
-      if (prior && goalDistance(params, s0) >= 0.6) {
+      if (prior && prior.nKnots === T && goalDistance(params, s0) >= 0.6) {
         return optimizePass(params, g, s0, U, k, {
           sigmaScale: 1.0,
           priorPlans: prior.predict(s0),

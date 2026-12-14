@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-14T15:28:00Z",
+  "updated_at": "2026-12-14T15:55:00Z",
   "branch": "feat/mppi-guided-nlink",
   "pod": {
     "id": "none",
@@ -8,8 +8,8 @@
     "status": "TERMINATED"
   },
   "current_focus": {
-    "title": "SHIPPED — 100% Pure-Passive WebGPU + Trained Best-of-4 Neural Proposal Priors Live in Chrome & Vercel Preview",
-    "detail": "Trained & exported 4 pure-passive Best-of-4 Neural Proposal Priors (quad-UUUU, penta-DDDUU 30%->70%, penta-UDDDU 50%->70%, hexa-DDDDDU). Verified LIVE in real Chrome WebGPU: 4-link UUUU locked in <3s (2ms/plan), 5-link UDDDU in <6s (4ms/plan), 6-link DDDDDU in <6s (5ms/plan) — all 60fps, zero joint motors!"
+    "title": "ALL 4 HARD QUAD PRIORS + 6-LINK 2.0s HORIZON BREAKTHROUGH (20% -> 100% DDDDDU) LIVE IN CHROME & VERCEL",
+    "detail": "100% pure passive (zero joint motors): trained all 4 hard #quad priors (UUUU 2x, DUUU 3x, UUUD 2x @ mobile 4k, UDUU <3s in Chrome) + 5-link priors (DDDUU 30%->70%, UDDDU 50%->70%) + discovered 2.0s horizon jumps 6-link DDDDDU from 20%->100% (6.9s med, <3s live in Chrome WebGPU!) and unlocks UDDDDD (0%->30%)."
   },
   "training_curves": [
     {

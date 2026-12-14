@@ -27,7 +27,9 @@ NAMES = {1: "single", 2: "double", 3: "triple", 4: "quad", 5: "penta", 6: "hexa"
 # double.json / triple.json are the hand-written kernels' specs; never overwrite them.
 OUTPUTS = {1: "single", 4: "quad", 5: "penta", 6: "hexa"}
 
-# From the L4 sweep (policies/mppi/quad): 1.25 s horizon, sigma 8 / 25 N at 40 N.
+# Horizon per link count: 1.25 s for 1-5 links; 2.0 s for 6-link (4090 sweep showed
+# 2.0 s jumps 6-link DDDDDU from 20% -> 100% and cuts median entry 12.1s -> 6.9s).
+HORIZONS = {1: 1.25, 4: 1.25, 5: 1.25, 6: 2.0}
 HORIZON_S = 1.25
 MPPI = {
     "knot": 4, "wide_frac": 0.25,
@@ -59,7 +61,7 @@ def export(n: int = 4, overrides: dict | None = None) -> dict:
         "n_samples": sizes["full"],
         "sigma": sigma,
         "sigma_wide": sigma * 25.0 / 8.0,
-        "n_knots": max(2, round(HORIZON_S / (MPPI["knot"] * p.dt))),
+        "n_knots": max(2, round(HORIZONS.get(n, HORIZON_S) / (MPPI["knot"] * p.dt))),
         **(overrides or {}),
     }
     goals = {}
