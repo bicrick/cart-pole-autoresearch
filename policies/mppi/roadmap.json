@@ -1,0 +1,58 @@
+{
+  "updated_at": "2026-12-13T23:58:00Z",
+  "branch": "feat/mppi-guided-nlink",
+  "pod": {
+    "id": "xemo35y3zcot2l",
+    "gpu": "RTX 4090 (24 GB)",
+    "cost_per_hr": 0.89,
+    "status": "RUNNING"
+  },
+  "current_focus": {
+    "title": "Phase 1B — Train Best-of-4 Neural Proposal Prior on RTX 4090",
+    "detail": "Collect successful K=65,536 GPU MPPI trajectories for 4-link UUUU, train a 4-head Multiple-Choice Learning (MCL) proposal prior MLP, and A/B test Prior-Guided MPPI at mobile K=4,096 and K=32,768."
+  },
+  "training_curves": [],
+  "roadmap": [
+    {
+      "phase": "Phase 0",
+      "title": "Local M2 Max + RunPod RTX 4090 Setup & 4/5/6-Link Baselines",
+      "status": "done",
+      "summary": "Verified plant/kernel/web parity locally, added 5-link & 6-link plants, connected RunPod RTX 4090 (1.94B rollout steps/s), recorded baselines."
+    },
+    {
+      "phase": "Phase 1A",
+      "title": "Guided Sampling & Staged Equilibrium Climbing",
+      "status": "done",
+      "summary": "Found naive open-loop primitives hurt at low K (stealing local budget). Staged DDUU->UUUU unlocked UUUU entry at mobile K=4,096 (20% enter vs 0% direct), though slow (~27s)."
+    },
+    {
+      "phase": "Phase 1B",
+      "title": "Learned Best-of-M Neural Proposal Prior (4-Link UUUU)",
+      "status": "in_progress",
+      "summary": "Collect K=65,536 teacher episodes on 4090 -> train 4-head MCL MLP (avoids DAgger mode-averaging collapse) -> test at K=4,096 & K=32,768. Target: >=50% UUUU at K=4,096 or >=70% at K=32,768."
+    },
+    {
+      "phase": "Phase 1C",
+      "title": "Iterative Self-Improvement (Prior-Guided Teacher -> Retrain) & Scale to 5-Link",
+      "status": "queued",
+      "summary": "Use Prior-Guided MPPI to collect faster/cleaner trajectories, retrain prior, and apply staged + prior-guided climbing to 5-link (DDDUU, DDUUU, UUUUU) and 6-link."
+    },
+    {
+      "phase": "Phase 2",
+      "title": "Gated Knot-Level Neural Surrogate Dynamics Benchmark",
+      "status": "queued",
+      "summary": "Train a 4-step knot-level residual MLP surrogate on ground-truth trajectories and benchmark rollout drift, swing-up rate, and latency head-to-head against exact CUDA/WGSL Cholesky."
+    },
+    {
+      "phase": "Phase 3",
+      "title": "Export Best Controller to WebGPU & Mobile <16ms Verification",
+      "status": "queued",
+      "summary": "Port winning proposal prior / staging / mobile optimizations into web/src/mppi/ and verify <16ms replan budget on desktop + phone."
+    }
+  ],
+  "decisions": [
+    "Use GitHub branch `feat/mppi-guided-nlink` to sync code between local Mac and RunPod cleanly.",
+    "Naive open-loop sinusoid/pulse primitives waste samples at K=2048; replaced with learned multi-mode proposal prior (Best-of-M MCL loss) + exact MPPI scoring.",
+    "Exact Cholesky physics runs at 1.94B steps/s on 4090 and 13ms in M2 WebGPU; surrogate dynamics will only ship if it beats exact physics on BOTH latency and swing-up rate."
+  ]
+}
