@@ -97,6 +97,8 @@ def main() -> int:
     ap.add_argument("--hold-s", type=float, default=8.0)
     ap.add_argument("--knot", type=int, default=4)
     ap.add_argument("--backend", default="cuda" if torch.cuda.is_available() else "cpu")
+    ap.add_argument("--guided", action="store_true", help="use guided importance sampling proposals")
+    ap.add_argument("--anneal", action="store_true", help="anneal sigma across --iters (DIAL-MPPI)")
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--out", default="")
     args = ap.parse_args()
@@ -119,7 +121,7 @@ def main() -> int:
         sigma = 8.0 * force / 40.0 if sig == "auto" else float(sig)
         cfg = NLinkMPPIConfig(n_samples=samples, n_knots=n_knots, knot=args.knot, sigma=sigma,
                               sigma_wide=sigma * 25.0 / 8.0, n_iters=iters, backend=args.backend,
-                              seed=args.seed + i)
+                              seed=args.seed + i, guided=args.guided, anneal=args.anneal)
         pk = pack(p, goal, knot=args.knot, gate_in=cfg.gate_in, gate_out=cfg.gate_out)
         ctrl = NLinkMPPI(pk, p.n, force, cfg, device)
         swing, hold = round(args.swing_s / p.dt), round(args.hold_s / p.dt)
@@ -128,12 +130,13 @@ def main() -> int:
         wall = time.time() - t0
         m = swing_metrics(goal, states, p, hold)
         rollout_steps = args.episodes * samples * iters * n_knots * args.knot * (swing + hold) / args.knot
+        tag = (" [guided]" if args.guided else "") + (" [anneal]" if args.anneal else "")
         row = {"iter": i, "n": args.n, "goal": goal, "samples": samples, "horizon_s": horizon, "force": force,
-               "mppi_iters": iters, "sigma": sigma,
+               "mppi_iters": iters, "sigma": sigma, "guided": args.guided, "anneal": args.anneal,
                "episodes": args.episodes, "unstable_rate": pk.unstable_rate, **m, "wall_s": round(wall, 1),
                # upper bounds: replans in hold mode use hold_samples, not `samples`
                "Gsteps_max": round(rollout_steps / 1e9, 2), "Msteps_per_s_max": round(rollout_steps / wall / 1e6, 1)}
-        tqdm.write(f"{goal} K={samples} H={horizon}s F={force:g} it={iters} sig={sigma:g}: swing-up {m['swing_success']:.0%} "
+        tqdm.write(f"{goal} K={samples} H={horizon}s F={force:g} it={iters} sig={sigma:g}{tag}: swing-up {m['swing_success']:.0%} "
                    f"(enter {m['swing_enter']:.0%}, fell {m['swing_fell']:.0%}, oob {m['swing_oob']:.0%}, "
                    f"median {m['swing_median_enter_s']:.1f}s) | {wall:.0f}s, <= {row['Msteps_per_s_max']} M rollout steps/s")
         if out:

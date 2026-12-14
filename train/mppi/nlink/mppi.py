@@ -39,6 +39,12 @@ class NLinkMPPIConfig:
     hold_spin: float = 0.5
     backend: str = "cuda"  # or "cpu"
     seed: int = 0
+    # Guided importance sampling: mix motion primitives + elite archive with AR(1) noise.
+    guided: bool = False
+    # Annealed importance sampling (DIAL-MPPI): decay sigma across n_iters passes.
+    anneal: bool = False
+    anneal_start: float = 1.4
+    anneal_decay: float = 0.45
 
 
 class NLinkMPPI:
@@ -56,6 +62,27 @@ class NLinkMPPI:
             self._dev = (f(pk.scal), f(pk.links), f(pk.K), f(pk.P))
         self.uff: torch.Tensor | None = None
         self._tick = 0
+        self._guided = None
+        if cfg.guided:
+            from mppi.nlink.costs import IDX, ROW_L, ROW_M
+            from mppi.nlink.proposals import GuidedSampler
+
+            self._guided = GuidedSampler(
+                n_links=n,
+                n_knots=cfg.n_knots,
+                knot_dt=float(cfg.knot * pk.scal[IDX["dt"]]),
+                fmax=self.fmax,
+                sigma=cfg.sigma,
+                sigma_wide=cfg.sigma_wide,
+                noise_beta=cfg.noise_beta,
+                e_target=float(pk.scal[IDX["e_target"]]),
+                links_m=torch.tensor(pk.links[ROW_M], dtype=torch.float32),
+                links_l=torch.tensor(pk.links[ROW_L], dtype=torch.float32),
+                targets=self.targets,
+                g=float(pk.scal[IDX["g"]]),
+                device=self.device,
+                gen=self.gen,
+            )
 
     # --- dynamics-side pieces (execution uses the true plant; these mirror the kernel)
     def errors(self, s: torch.Tensor) -> torch.Tensor:
@@ -99,7 +126,7 @@ class NLinkMPPI:
                             np.ascontiguousarray(plans.double().cpu().numpy()), per_start)
         return torch.from_numpy(out).float().to(self.device)
 
-    def _noise(self, b: int, k: int) -> torch.Tensor:
+    def _noise(self, b: int, k: int, scale_mult: float = 1.0) -> torch.Tensor:
         c = self.cfg
         z = torch.randn(b, k, c.n_knots, device=self.device, generator=self.gen)
         scale = (1.0 - c.noise_beta ** 2) ** 0.5
@@ -107,10 +134,10 @@ class NLinkMPPI:
         out[..., 0] = z[..., 0]
         for t in range(1, c.n_knots):
             out[..., t] = c.noise_beta * out[..., t - 1] + scale * z[..., t]
-        sig = torch.full((k,), c.sigma, device=self.device)
+        sig = torch.full((k,), c.sigma * scale_mult, device=self.device)
         n_wide = int(round(c.wide_frac * k))
         if n_wide:
-            sig[-n_wide:] = c.sigma_wide
+            sig[-n_wide:] = c.sigma_wide * scale_mult
         out = out * sig.view(1, -1, 1)
         out[:, 0] = 0.0
         return out
@@ -124,18 +151,44 @@ class NLinkMPPI:
         pick = (ess - self.cfg.ess).abs().argmin(dim=1)
         return w[torch.arange(S.shape[0], device=S.device), pick]
 
-    def _optimize(self, s0: torch.Tensor, U: torch.Tensor, k: int) -> torch.Tensor:
+    def _mode_mean(self, samples: torch.Tensor, S: torch.Tensor, modes: torch.Tensor) -> torch.Tensor:
+        """ESS-targeted weighted mean restricted to each plant's winning proposal mode."""
+        b = samples.shape[0]
+        rows = torch.arange(b, device=self.device)
+        win_mode = modes[S.argmin(dim=1)]  # [B]
+        mask = modes.unsqueeze(0) == win_mode.unsqueeze(1)  # [B, K]
+        S_masked = S.masked_fill(~mask, 1e30)
+        w_mode = self._weights(S_masked)
+        w_mode = w_mode * mask.float()
+        w_mode = w_mode / w_mode.sum(dim=1, keepdim=True).clamp_min(1e-12)
+        return (w_mode.unsqueeze(-1) * samples).sum(dim=1)
+
+    def _optimize(self, s0: torch.Tensor, U: torch.Tensor, k: int, use_guided: bool = True) -> torch.Tensor:
         b = s0.shape[0]
         lim = 2.0 * self.fmax
         rows = torch.arange(b, device=self.device)
-        for _ in range(self.cfg.n_iters):
-            samples = (U.unsqueeze(1) + self._noise(b, k)).clamp(-lim, lim)
-            S = self.rollout_costs(s0, samples.reshape(b * k, -1), k).view(b, k)
-            w = self._weights(S)
-            mean = (w.unsqueeze(-1) * samples).sum(1)
-            best = samples[rows, S.argmin(1)]
-            cand = torch.stack((mean, best), 1)
-            Sc = self.rollout_costs(s0, cand.reshape(b * 2, -1), 2).view(b, 2)
+        guided = self._guided if (use_guided and self._guided is not None) else None
+        for it in range(self.cfg.n_iters):
+            mult = (self.cfg.anneal_start * (self.cfg.anneal_decay ** it)) if self.cfg.anneal else 1.0
+            if guided is not None:
+                samples, modes, is_pen = guided.sample(s0, U, k, lim)
+                S = self.rollout_costs(s0, samples.reshape(b * k, -1), k).view(b, k)
+                S_is = S + is_pen
+                w = self._weights(S_is)
+                mean_global = (w.unsqueeze(-1) * samples).sum(1)
+                mean_mode = self._mode_mean(samples, S_is, modes)
+                best = samples[rows, S.argmin(1)]
+                cand = torch.stack((mean_global, mean_mode, best), 1)
+                Sc = self.rollout_costs(s0, cand.reshape(b * 3, -1), 3).view(b, 3)
+                guided.update_archive(samples, S, modes)
+            else:
+                samples = (U.unsqueeze(1) + self._noise(b, k, scale_mult=mult)).clamp(-lim, lim)
+                S = self.rollout_costs(s0, samples.reshape(b * k, -1), k).view(b, k)
+                w = self._weights(S)
+                mean = (w.unsqueeze(-1) * samples).sum(1)
+                best = samples[rows, S.argmin(1)]
+                cand = torch.stack((mean, best), 1)
+                Sc = self.rollout_costs(s0, cand.reshape(b * 2, -1), 2).view(b, 2)
             # samples[:, 0] is the unperturbed plan U.
             pick = torch.cat((S[:, :1], Sc), 1).argmin(1)
             new = cand[rows, (pick - 1).clamp_min(0)]
@@ -145,17 +198,27 @@ class NLinkMPPI:
     def optimize(self, s0: torch.Tensor, U: torch.Tensor) -> torch.Tensor:
         hold = self.holding(s0)
         if not hold.any():
-            return self._optimize(s0, U, self.cfg.n_samples)
+            return self._optimize(s0, U, self.cfg.n_samples, use_guided=True)
         out = U.clone()
-        out[hold] = self._optimize(s0[hold], U[hold], self.cfg.hold_samples)
+        out[hold] = self._optimize(s0[hold], U[hold], self.cfg.hold_samples, use_guided=False)
         if (~hold).any():
-            out[~hold] = self._optimize(s0[~hold], U[~hold], self.cfg.n_samples)
+            # Slice archive for non-holding subset if guided is active.
+            if self._guided is not None and self._guided.archive is not None:
+                full_arch = self._guided.archive
+                self._guided.archive = full_arch[~hold]
+                out[~hold] = self._optimize(s0[~hold], U[~hold], self.cfg.n_samples, use_guided=True)
+                full_arch[~hold] = self._guided.archive
+                self._guided.archive = full_arch
+            else:
+                out[~hold] = self._optimize(s0[~hold], U[~hold], self.cfg.n_samples, use_guided=True)
         return out
 
     # --- episode interface
     def reset(self, batch: int) -> None:
         self.uff = torch.zeros(batch, self.cfg.n_knots, device=self.device)
         self._tick = 0
+        if self._guided is not None:
+            self._guided.reset(batch)
 
     @torch.no_grad()
     def act(self, states: torch.Tensor) -> torch.Tensor:
@@ -165,6 +228,8 @@ class NLinkMPPI:
         if self._tick % self.cfg.knot == 0:
             if self._tick > 0:
                 self.uff = torch.cat((self.uff[:, 1:], torch.zeros_like(self.uff[:, -1:])), 1)
+                if self._guided is not None:
+                    self._guided.shift()
             self.uff = self.optimize(s, self.uff)
         self._tick += 1
         return (self.anchor(s) + self.uff[:, 0]).clamp(-self.fmax, self.fmax)
