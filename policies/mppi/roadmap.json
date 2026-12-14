@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-14T00:08:00Z",
+  "updated_at": "2026-12-14T00:19:00Z",
   "branch": "feat/mppi-guided-nlink",
   "pod": {
     "id": "xemo35y3zcot2l",
@@ -8,12 +8,12 @@
     "status": "RUNNING"
   },
   "current_focus": {
-    "title": "Phase 1C — Self-Improved Proposal Prior v2 (Mirror Symmetry + M=8 Modes + Prior-Guided Data)",
-    "detail": "Prior v1 doubled 4-link UUUU at K=32k (20%->40% hold, 50% enter) and jumped K=4k from 0%->20% hold (30% enter)! Now bootstrapping: using Prior v1 teacher at K=65k to collect 60 episodes + exact left-right mirror augmentation + 8-mode Residual MLP, then scaling to 5-link."
+    "title": "Phase 2 — Knot-Level Neural Surrogate Dynamics Benchmark + 5-Link High-Power Frontier",
+    "detail": "Prior v2 cut val RMSE to 10.45 N and tripled K=8,192 UUUU (10%->30% hold, 40% enter)! Now running the gated Phase 2 neural surrogate benchmark (drift, ms/replan latency, G2 swing-up vs exact CUDA Cholesky) and sweeping 5-link force limits (40/80/120 N) on the 4090."
   },
   "training_curves": [
     {
-      "name": "4-Link UUUU Proposal Prior v1 (Best-of-4 MCL RMSE)",
+      "name": "4-Link UUUU Proposal Prior v1 (M=4, 9.4k pairs)",
       "unit": "N",
       "points": [
         {"ep": 5, "train": 16.09, "val": 16.33},
@@ -26,6 +26,24 @@
         {"ep": 40, "train": 15.52, "val": 16.07},
         {"ep": 45, "train": 15.51, "val": 16.07},
         {"ep": 50, "train": 15.51, "val": 16.07}
+      ]
+    },
+    {
+      "name": "4-Link UUUU Proposal Prior v2 (M=8 ResMLP + Mirror, 43k pairs)",
+      "unit": "N",
+      "points": [
+        {"ep": 5, "train": 10.95, "val": 11.09},
+        {"ep": 10, "train": 10.69, "val": 10.93},
+        {"ep": 15, "train": 10.46, "val": 10.77},
+        {"ep": 20, "train": 10.24, "val": 10.67},
+        {"ep": 25, "train": 10.07, "val": 10.60},
+        {"ep": 30, "train": 9.93, "val": 10.57},
+        {"ep": 35, "train": 9.77, "val": 10.53},
+        {"ep": 40, "train": 9.65, "val": 10.48},
+        {"ep": 45, "train": 9.54, "val": 10.46},
+        {"ep": 50, "train": 9.48, "val": 10.45},
+        {"ep": 55, "train": 9.45, "val": 10.45},
+        {"ep": 60, "train": 9.45, "val": 10.45}
       ]
     }
   ],
@@ -46,31 +64,31 @@
       "phase": "Phase 1B",
       "title": "Learned Best-of-4 Neural Proposal Prior v1 (4-Link UUUU)",
       "status": "done",
-      "summary": "WIN! Collected 9,363 pairs from 16/30 K=65k episodes. Prior v1 jumped K=4,096 from 0%->20% hold (30% enter) and doubled K=32,768 from 20%->40% hold (50% enter) with <1s overhead."
+      "summary": "WIN! Jumped K=4,096 from 0%->20% hold (30% enter) and doubled K=32,768 from 20%->40% hold (50% enter) with <1s overhead."
     },
     {
       "phase": "Phase 1C",
-      "title": "Self-Improved Prior v2 (Mirror Aug + M=8 + Prior-Guided Teacher) & 5-Link",
-      "status": "in_progress",
-      "summary": "Bootstrap 60 episodes with Prior v1 teacher + exact left-right mirror symmetry (2x data) + 8-mode LayerNorm MLP. Sweep prior_frac, then scale to 5-link (DDDUU -> UUUUU)."
+      "title": "Self-Improved Prior v2 (Mirror Aug + M=8 ResMLP)",
+      "status": "done",
+      "summary": "43k mirror-augmented pairs cut val RMSE 16.07N -> 10.45N and tripled K=8,192 UUUU (10%->30% hold, 40% enter). Learned f=0.40 is too high; optimal frac is ~0.15-0.25 with proximity gating."
     },
     {
       "phase": "Phase 2",
-      "title": "Gated Knot-Level Neural Surrogate Dynamics Benchmark",
-      "status": "queued",
-      "summary": "Train a 4-step knot-level residual MLP surrogate on ground-truth trajectories and benchmark rollout drift, swing-up rate, and latency head-to-head against exact CUDA/WGSL Cholesky."
+      "title": "Gated Knot-Level Neural Surrogate Dynamics Benchmark + 5-Link Frontier",
+      "status": "in_progress",
+      "summary": "Benchmarking 4-step knot-level MLP surrogate (1.25s drift, ms/replan, G2 swing-up) vs exact CUDA Cholesky, plus sweeping 5-link force limits (40/80/120 N) on the 4090."
     },
     {
       "phase": "Phase 3",
-      "title": "Export Best Controller to WebGPU & Mobile <16ms Verification",
+      "title": "5-Link & 6-Link Prior Training + WebGPU Mobile Export",
       "status": "queued",
-      "summary": "Port winning proposal prior + mobile optimizations into web/src/mppi/ and verify <16ms replan budget on desktop + phone."
+      "summary": "Train goal-conditioned proposal prior for 4-link & 5-link, port winning architecture to web/src/mppi/, and verify <16ms mobile WebGPU replan budget."
     }
   ],
   "decisions": [
     "Use GitHub branch `feat/mppi-guided-nlink` to sync code between local Mac and RunPod cleanly.",
-    "Naive open-loop sinusoid/pulse primitives waste samples at K=2048; replaced with learned multi-mode proposal prior (Best-of-M MCL loss) + exact MPPI scoring.",
-    "Confirmed: Best-of-4 Proposal Prior works where DAgger failed — doubling UUUU at K=32k (20%->40%) and unlocking K=4k (0%->20%) on the first try!",
-    "Exact Cholesky physics runs at 1.94B steps/s on 4090 and 13ms in M2 WebGPU; surrogate dynamics will only ship if it beats exact physics on BOTH latency and swing-up rate."
+    "Best-of-M Neural Proposal Prior works where DAgger failed: Prior v1 doubled K=32k (20%->40%) and unlocked K=4k (0%->20%); Prior v2 tripled K=8k (10%->30%, 40% enter) with val RMSE 10.45N.",
+    "High prior_frac (0.40) starves local refinement around U; keep prior_frac in 0.15-0.25 and proximity-gate off near the catch basin.",
+    "Exact Cholesky runs at 1.94B steps/s on 4090; Phase 2 surrogate benchmark will settle whether neural dynamics beats exact physics on speed + accuracy."
   ]
 }
