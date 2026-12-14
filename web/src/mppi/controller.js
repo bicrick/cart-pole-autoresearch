@@ -218,18 +218,19 @@ export function createMppiController(spec, evaluator, opts = {}) {
     const hold = holding(params, cfg, s0);
     const k = hold ? cfg.hold_samples : n;
     lastN = k;
-    // On WebGPU with high sample counts (n >= 4096, seeking), run 2-pass annealed
-    // DIAL-MPPI (k/2 broad + neural prior -> k/2 sharp refinement) at the same GPU cost.
-    if (!hold && evaluator.evaluateCosts && k >= 4096 && spec.n_links >= 4) {
+    // Single full-K WebGPU pass (L4 sweeps showed 1xK beats 2x(K/2) on hard goals)
+    // with proximity-gated Best-of-4 neural proposal prior (frac=0.12 when d >= 0.6).
+    if (!hold && evaluator.evaluateCosts && spec.n_links >= 4) {
       const prior = getPrior(g);
-      const usePrior = prior && goalDistance(params, s0) >= 0.6;
-      const k1 = Math.max(256, (k >> 1) & ~63);
-      const k2 = Math.max(256, k - k1);
-      const pass1Opts = usePrior
-        ? { sigmaScale: 1.25, priorPlans: prior.predict(s0), priorModes: prior.nModes, priorFrac: 0.2, priorSigmaScale: 0.65 }
-        : { sigmaScale: 1.25 };
-      const u1 = await optimizePass(params, g, s0, U, k1, pass1Opts);
-      return optimizePass(params, g, s0, u1, k2, { sigmaScale: 0.55 });
+      if (prior && goalDistance(params, s0) >= 0.6) {
+        return optimizePass(params, g, s0, U, k, {
+          sigmaScale: 1.0,
+          priorPlans: prior.predict(s0),
+          priorModes: prior.nModes,
+          priorFrac: 0.12,
+          priorSigmaScale: 0.65,
+        });
+      }
     }
     return optimizePass(params, g, s0, U, k, null);
   }

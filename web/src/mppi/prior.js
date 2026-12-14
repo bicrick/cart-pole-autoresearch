@@ -78,8 +78,8 @@ export async function loadPrior(plantId, goalId) {
   const key = `${plantId}-${goalId}`;
   if (cache.has(key)) return cache.get(key);
   const p = fetch(`/mppi/priors/${key}.json`)
-    .then((r) => (r.ok ? r.json() : null))
-    .then((spec) => (spec ? createPriorRunner(spec) : null))
+    .then((r) => (r.ok && (r.headers.get("content-type") || "").includes("json") ? r.json() : null))
+    .then((spec) => (spec && spec.layers ? createPriorRunner(spec) : null))
     .catch(() => null);
   cache.set(key, p);
   return p;

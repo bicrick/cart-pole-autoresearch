@@ -164,10 +164,11 @@ def cmd_sync() -> int:
     cmd = (
         "if [ ! -d /workspace/cart-pole-autoresearch/.git ]; then "
         "rm -rf /workspace/cart-pole-autoresearch && "
-        "git clone https://github.com/bicrick/cart-pole-autoresearch.git /workspace/cart-pole-autoresearch; "
+        f"git clone --depth 1 --filter=blob:none --sparse --single-branch -b {branch} https://github.com/bicrick/cart-pole-autoresearch.git /workspace/cart-pole-autoresearch && "
+        "cd /workspace/cart-pole-autoresearch && git sparse-checkout set train shared; "
         "fi && "
         "cd /workspace/cart-pole-autoresearch && "
-        f"git fetch origin {branch} && git checkout -B {branch} origin/{branch} && "
+        f"git fetch --depth 1 origin {branch} && git checkout -B {branch} origin/{branch} && "
         "git log -n 1 --oneline"
     )
     rc = run_pty(cmd, timeout=120)
@@ -189,11 +190,10 @@ def cmd_create() -> int:
       }
     }"""
     candidates = [
-        ("NVIDIA GeForce RTX 4090", "SECURE"),
         ("NVIDIA L4", "SECURE"),
+        ("NVIDIA GeForce RTX 4090", "SECURE"),
         ("NVIDIA RTX A4500", "SECURE"),
         ("NVIDIA RTX A4000", "SECURE"),
-        ("NVIDIA GeForce RTX 4090", "COMMUNITY"),
     ]
     pod = None
     for gpu_id, cloud in candidates:

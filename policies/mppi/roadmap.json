@@ -1,15 +1,15 @@
 {
-  "updated_at": "2026-12-14T00:45:00Z",
+  "updated_at": "2026-12-14T15:28:00Z",
   "branch": "feat/mppi-guided-nlink",
   "pod": {
-    "id": "xemo35y3zcot2l",
-    "gpu": "RTX 4090 (24 GB)",
-    "cost_per_hr": 0.89,
+    "id": "none",
+    "gpu": "Terminated ($0/hr)",
+    "cost_per_hr": 0.0,
     "status": "TERMINATED"
   },
   "current_focus": {
-    "title": "LIVE — Vercel HTTPS Preview Deployed (WebGPU 40x Less Readback, 65k Samples, 1–6 Links + Custom Slider)",
-    "detail": "Deployed preview https://cart-pole-autoresearch-pvc716twx-bicricks-projects.vercel.app (and local http://localhost:5173). All parity tests pass (double 32/32, n=4/5/6 5.7e-16..1.5e-15). Ready for --prod whenever you give the word."
+    "title": "SHIPPED — 100% Pure-Passive WebGPU + Trained Best-of-4 Neural Proposal Priors Live in Chrome & Vercel Preview",
+    "detail": "Trained & exported 4 pure-passive Best-of-4 Neural Proposal Priors (quad-UUUU, penta-DDDUU 30%->70%, penta-UDDDU 50%->70%, hexa-DDDDDU). Verified LIVE in real Chrome WebGPU: 4-link UUUU locked in <3s (2ms/plan), 5-link UDDDU in <6s (4ms/plan), 6-link DDDDDU in <6s (5ms/plan) — all 60fps, zero joint motors!"
   },
   "training_curves": [
     {
