@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-14T00:19:00Z",
+  "updated_at": "2026-12-14T00:27:00Z",
   "branch": "feat/mppi-guided-nlink",
   "pod": {
     "id": "xemo35y3zcot2l",
@@ -8,8 +8,8 @@
     "status": "RUNNING"
   },
   "current_focus": {
-    "title": "Phase 2 — Knot-Level Neural Surrogate Dynamics Benchmark + 5-Link High-Power Frontier",
-    "detail": "Prior v2 cut val RMSE to 10.45 N and tripled K=8,192 UUUU (10%->30% hold, 40% enter)! Now running the gated Phase 2 neural surrogate benchmark (drift, ms/replan latency, G2 swing-up vs exact CUDA Cholesky) and sweeping 5-link force limits (40/80/120 N) on the 4090."
+    "title": "Phase 2B — 5-Link & 6-Link High-Power Frontier Sweep on RTX 4090",
+    "detail": "Phase 2 settled surrogate dynamics conclusively: exact CUDA Cholesky is 23x faster (2.90 vs 66.83 ms/replan) and 100% vs 0% on DDUU (0.74 rad chaotic drift at 1.27s). Now sweeping 5-link (32 states) and 6-link (64 states) across force limits (40/80/120 N) on the 4090 before exporting to WebGPU + slider UX."
   },
   "training_curves": [
     {
@@ -45,6 +45,20 @@
         {"ep": 55, "train": 9.45, "val": 10.45},
         {"ep": 60, "train": 9.45, "val": 10.45}
       ]
+    },
+    {
+      "name": "Phase 2 Knot-4 Surrogate MLP Angle MAE (REJECTED — 0.74 rad drift @ 1.27s)",
+      "unit": "rad",
+      "points": [
+        {"ep": 5, "train": 0.0293, "val": 0.0296},
+        {"ep": 10, "train": 0.0220, "val": 0.0220},
+        {"ep": 15, "train": 0.0188, "val": 0.0189},
+        {"ep": 20, "train": 0.0170, "val": 0.0171},
+        {"ep": 25, "train": 0.0160, "val": 0.0162},
+        {"ep": 30, "train": 0.0154, "val": 0.0157},
+        {"ep": 35, "train": 0.0151, "val": 0.0153},
+        {"ep": 40, "train": 0.0150, "val": 0.0153}
+      ]
     }
   ],
   "roadmap": [
@@ -55,40 +69,39 @@
       "summary": "Verified plant/kernel/web parity locally, added 5-link & 6-link plants, connected RunPod RTX 4090 (1.94B rollout steps/s), recorded baselines."
     },
     {
-      "phase": "Phase 1A",
-      "title": "Guided Sampling & Staged Equilibrium Climbing",
+      "phase": "Phase 1",
+      "title": "Guided Importance Sampling: Best-of-M Neural Proposal Prior",
       "status": "done",
-      "summary": "Naive open-loop primitives hurt at low K. Staged DDUU->UUUU unlocked UUUU entry at mobile K=4,096 (20% enter vs 0% direct)."
-    },
-    {
-      "phase": "Phase 1B",
-      "title": "Learned Best-of-4 Neural Proposal Prior v1 (4-Link UUUU)",
-      "status": "done",
-      "summary": "WIN! Jumped K=4,096 from 0%->20% hold (30% enter) and doubled K=32,768 from 20%->40% hold (50% enter) with <1s overhead."
-    },
-    {
-      "phase": "Phase 1C",
-      "title": "Self-Improved Prior v2 (Mirror Aug + M=8 ResMLP)",
-      "status": "done",
-      "summary": "43k mirror-augmented pairs cut val RMSE 16.07N -> 10.45N and tripled K=8,192 UUUU (10%->30% hold, 40% enter). Learned f=0.40 is too high; optimal frac is ~0.15-0.25 with proximity gating."
+      "summary": "Prior v1 doubled K=32k UUUU (20%->40% hold, 50% enter) and unlocked K=4k (0%->20%). Prior v2 cut val RMSE to 10.45N and tripled K=8k (10%->30%, 40% enter)."
     },
     {
       "phase": "Phase 2",
-      "title": "Gated Knot-Level Neural Surrogate Dynamics Benchmark + 5-Link Frontier",
+      "title": "Gated Knot-Level Neural Surrogate Dynamics Benchmark",
+      "status": "done",
+      "summary": "DECISIVE VERDICT: Exact CUDA Cholesky (2.90 ms, 100% DDUU) crushes MLP surrogate (66.83 ms, 23x slower, 0.74 rad drift @ 1.27s, 0% DDUU). Keep exact GPU/WebGPU physics!"
+    },
+    {
+      "phase": "Phase 2B",
+      "title": "5-Link (32 States) & 6-Link (64 States) High-Power Frontier Sweep",
       "status": "in_progress",
-      "summary": "Benchmarking 4-step knot-level MLP surrogate (1.25s drift, ms/replan, G2 swing-up) vs exact CUDA Cholesky, plus sweeping 5-link force limits (40/80/120 N) on the 4090."
+      "summary": "Sweeping 5-link & 6-link across 40/80/120 N on RTX 4090 to find the exact force/horizon/sample regime that unlocks 5- and 6-link swing-ups."
     },
     {
       "phase": "Phase 3",
-      "title": "5-Link & 6-Link Prior Training + WebGPU Mobile Export",
+      "title": "Web App Integration: 5/6-Link WebGPU + State Slider & Link-Toggle UX",
       "status": "queued",
-      "summary": "Train goal-conditioned proposal prior for 4-link & 5-link, port winning architecture to web/src/mppi/, and verify <16ms mobile WebGPU replan budget."
+      "summary": "Export penta/hexa JSON configs, add compact state slider + per-link U/D toggles for 32/64 states, integrate lightweight proposal prior in browser, verify <16ms WebGPU + parity tests."
+    },
+    {
+      "phase": "Phase 4",
+      "title": "Final Verification & Vercel Production Deploy",
+      "status": "queued",
+      "summary": "Verify all plants (1–6 links) locally & in browser, terminate RunPod pod to stop billing, and deploy to Vercel."
     }
   ],
   "decisions": [
-    "Use GitHub branch `feat/mppi-guided-nlink` to sync code between local Mac and RunPod cleanly.",
-    "Best-of-M Neural Proposal Prior works where DAgger failed: Prior v1 doubled K=32k (20%->40%) and unlocked K=4k (0%->20%); Prior v2 tripled K=8k (10%->30%, 40% enter) with val RMSE 10.45N.",
-    "High prior_frac (0.40) starves local refinement around U; keep prior_frac in 0.15-0.25 and proximity-gate off near the catch basin.",
-    "Exact Cholesky runs at 1.94B steps/s on 4090; Phase 2 surrogate benchmark will settle whether neural dynamics beats exact physics on speed + accuracy."
+    "SURROGATE VERDICT: Exact register-resident Cholesky on GPU/WebGPU is 23x faster and 100% vs 0% more accurate than a neural dynamics MLP. Do NOT replace exact physics with a surrogate.",
+    "PROPOSAL PRIOR VERDICT: Multi-mode Best-of-M neural prior runs once per replan (<0.05ms) and boosts hard equilibria 2x-3x when scored by exact physics.",
+    "UX for 5–6 links (32/64 states): replace flat button wall with a smooth state slider + per-link U/D toggle pills so mobile & desktop stay clean."
   ]
 }
