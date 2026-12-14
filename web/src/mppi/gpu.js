@@ -37,9 +37,30 @@ export async function createGpuEvaluator(spec) {
   const prmBuf = device.createBuffer({ size: kernel.LEN * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
   const uBuf = device.createBuffer({ size: T * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
   const prm = new Float32Array(kernel.LEN);
+  const uF32 = new Float32Array(T);
   const cfgBytes = new ArrayBuffer(48);
   const cfgU32 = new Uint32Array(cfgBytes);
   const cfgF32 = new Float32Array(cfgBytes);
+
+  // Bit-exact JS mirror of WGSL pcg/gauss in gpu-kernel.js so normal replans only
+  // read back `costs` (n*4 B) instead of `samples` (n*T*4 B — ~40x less GPU->CPU copy).
+  const TWO_PI = 6.28318530717959;
+  function pcg(v) {
+    const s = (Math.imul(v >>> 0, 747796405) + 2891336453) >>> 0;
+    const shift = ((s >>> 28) + 4) >>> 0;
+    const w = Math.imul((s >>> shift) ^ s, 277803737) >>> 0;
+    return ((w >>> 22) ^ w) >>> 0;
+  }
+  function uni(h) {
+    return ((h >>> 8) + 0.5) / 16777216.0;
+  }
+  function gauss(seedU32, i, t) {
+    const h = pcg((seedU32 ^ pcg((i ^ pcg((t + 0x9e3779b9) >>> 0)) >>> 0)) >>> 0);
+    const u1 = uni(h);
+    const u2 = uni(pcg(h));
+    return Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(TWO_PI * u2);
+  }
+  const arScale = Math.sqrt(1.0 - cfg.noise_beta * cfg.noise_beta);
 
   let cap = 0;
   let samplesBuf, costsBuf, readSamples, readCosts, bindGroup;
@@ -69,22 +90,25 @@ export async function createGpuEvaluator(spec) {
   let outCosts = new Float32Array(0);
   let queue = Promise.resolve();
 
-  async function run(goal, s0, U, n, seed, plans) {
+  async function run(goal, s0, U, n, seed, plans, readBackSamples = true) {
     ensure(n);
     const g = goals[goal];
     prm.set(g.p, 0);
     prm.set(g.K, kernel.K);
     prm.set(g.P, kernel.P);
     prm.set(s0, kernel.S0);
+    for (let t = 0; t < T; t += 1) uF32[t] = U[t];
     device.queue.writeBuffer(prmBuf, 0, prm);
-    device.queue.writeBuffer(uBuf, 0, Float32Array.from(U));
+    device.queue.writeBuffer(uBuf, 0, uF32);
+    const seedU32 = seed >>> 0;
+    const wideFrom = n - Math.round(cfg.wide_frac * n);
     cfgU32[0] = n;
     cfgU32[1] = T;
     cfgU32[2] = plans ? 1 : 0;
-    cfgU32[3] = seed >>> 0;
+    cfgU32[3] = seedU32;
     cfgF32[4] = cfg.sigma;
     cfgF32[5] = cfg.sigma_wide;
-    cfgU32[6] = n - Math.round(cfg.wide_frac * n);
+    cfgU32[6] = wideFrom;
     cfgF32[7] = cfg.noise_beta;
     cfgF32[8] = lim;
     device.queue.writeBuffer(uniform, 0, cfgBytes);
@@ -97,19 +121,46 @@ export async function createGpuEvaluator(spec) {
     pass.dispatchWorkgroups(Math.ceil(n / WG));
     pass.end();
     enc.copyBufferToBuffer(costsBuf, 0, readCosts, 0, n * 4);
-    enc.copyBufferToBuffer(samplesBuf, 0, readSamples, 0, n * T * 4);
+    if (readBackSamples) enc.copyBufferToBuffer(samplesBuf, 0, readSamples, 0, n * T * 4);
     device.queue.submit([enc.finish()]);
 
-    await Promise.all([readCosts.mapAsync(GPUMapMode.READ, 0, n * 4), readSamples.mapAsync(GPUMapMode.READ, 0, n * T * 4)]);
+    if (readBackSamples) {
+      await Promise.all([readCosts.mapAsync(GPUMapMode.READ, 0, n * 4), readSamples.mapAsync(GPUMapMode.READ, 0, n * T * 4)]);
+      if (outCosts.length < n) outCosts = new Float32Array(cap);
+      if (outSamples.length < n * T) outSamples = new Float32Array(cap * T);
+      const costs = outCosts.subarray(0, n);
+      const samples = outSamples.subarray(0, n * T);
+      costs.set(new Float32Array(readCosts.getMappedRange(0, n * 4)));
+      samples.set(new Float32Array(readSamples.getMappedRange(0, n * T * 4)));
+      readCosts.unmap();
+      readSamples.unmap();
+      return { samples, costs };
+    }
+
+    await readCosts.mapAsync(GPUMapMode.READ, 0, n * 4);
     if (outCosts.length < n) outCosts = new Float32Array(cap);
-    if (outSamples.length < n * T) outSamples = new Float32Array(cap * T);
     const costs = outCosts.subarray(0, n);
-    const samples = outSamples.subarray(0, n * T);
     costs.set(new Float32Array(readCosts.getMappedRange(0, n * 4)));
-    samples.set(new Float32Array(readSamples.getMappedRange(0, n * T * 4)));
     readCosts.unmap();
-    readSamples.unmap();
-    return { samples, costs };
+    const uSnap = Float32Array.from(uF32);
+    const reconstruct = (i, out) => {
+      if (i === 0) {
+        for (let t = 0; t < T; t += 1) {
+          const v = uSnap[t];
+          out[t] = v < -lim ? -lim : v > lim ? lim : v;
+        }
+        return out;
+      }
+      const sig = i >= wideFrom ? cfg.sigma_wide : cfg.sigma;
+      let e = gauss(seedU32, i, 0);
+      for (let t = 0; t < T; t += 1) {
+        if (t > 0) e = cfg.noise_beta * e + arScale * gauss(seedU32, i, t);
+        const v = uSnap[t] + sig * e;
+        out[t] = v < -lim ? -lim : v > lim ? lim : v;
+      }
+      return out;
+    };
+    return { costs, reconstruct };
   }
 
   function serialized(fn) {
@@ -123,11 +174,15 @@ export async function createGpuEvaluator(spec) {
     backend: "webgpu",
     adapter: adapter.info?.description || adapter.info?.vendor || "gpu",
     evaluate(goal, s0, U, n, seed) {
-      return serialized(() => run(goal, s0, U, n, seed, null));
+      return serialized(() => run(goal, s0, U, n, seed, null, true));
+    },
+    /** Fast path: read back costs only (40x less GPU->CPU copy) + reconstruct weighted samples on CPU. */
+    evaluateCosts(goal, s0, U, n, seed) {
+      return serialized(() => run(goal, s0, U, n, seed, null, false));
     },
     /** Score given plans (row-major [n, T]) from s0: parity tests. */
     score(goal, s0, plans, n) {
-      return serialized(() => run(goal, s0, new Float32Array(T), n, 0, plans));
+      return serialized(() => run(goal, s0, new Float32Array(T), n, 0, plans, true));
     },
     terminate() {
       device.destroy();

@@ -56,39 +56,75 @@ export function holding(params, cfg, s) {
   return d < cfg.hold_d && spin < cfg.hold_spin;
 }
 
-/** ESS-targeted softmax weights (mppi.py `_weights`). */
+// Reusable scratch buffers for zero-allocation ESS-targeted weighting.
+let _dBuf = new Float64Array(0);
+let _wBuf = new Float64Array(0);
+let _bestBuf = new Float64Array(0);
+const _medBuf = new Float64Array(256);
+
+/** ESS-targeted softmax weights (zero-alloc, binary-search over LAMBDAS, exp-cutoff). */
 export function mppiWeights(S, targetEss) {
   const n = S.length;
+  if (_dBuf.length < n) {
+    const cap = Math.max(n, 1024);
+    _dBuf = new Float64Array(cap);
+    _wBuf = new Float64Array(cap);
+    _bestBuf = new Float64Array(cap);
+  }
   let smin = Infinity;
   for (let i = 0; i < n; i += 1) if (S[i] < smin) smin = S[i];
-  const d = new Float64Array(n);
-  for (let i = 0; i < n; i += 1) d[i] = S[i] - smin;
-  const sorted = Float64Array.from(d).sort();
-  const mid = (n - 1) / 2;
-  const med = 0.5 * (sorted[Math.floor(mid)] + sorted[Math.ceil(mid)]);
+  for (let i = 0; i < n; i += 1) _dBuf[i] = S[i] - smin;
+
+  // Fast O(1) subsampled median reference (exact for n <= 256, ~0.005 ms for 65k).
+  const m = Math.min(n, 256);
+  const stride = n / m;
+  for (let j = 0; j < m; j += 1) _medBuf[j] = _dBuf[Math.floor(j * stride)];
+  const sub = _medBuf.subarray(0, m).sort();
+  const mid = (m - 1) / 2;
+  const med = 0.5 * (sub[Math.floor(mid)] + sub[Math.ceil(mid)]);
   const ref = Math.max(med, 1e-6);
-  let best = null;
+
+  // ESS(lambda) is monotonically increasing in lambda -> binary search over LAMBDAS (5 evals vs 25).
+  let lo = 0;
+  let hi = LAMBDAS.length - 1;
   let bestGap = Infinity;
-  const w = new Float64Array(n);
-  for (const lamScale of LAMBDAS) {
-    const lam = ref * lamScale;
+
+  const evalIdx = (idx) => {
+    const invLam = 1 / (ref * LAMBDAS[idx]);
     let sum = 0;
     for (let i = 0; i < n; i += 1) {
-      w[i] = Math.exp(-d[i] / lam);
-      sum += w[i];
+      const x = _dBuf[i] * invLam;
+      if (x > 28) {
+        _wBuf[i] = 0;
+      } else {
+        const v = Math.exp(-x);
+        _wBuf[i] = v;
+        sum += v;
+      }
     }
+    const invSum = 1 / (sum || 1);
     let sq = 0;
     for (let i = 0; i < n; i += 1) {
-      w[i] /= sum;
-      sq += w[i] * w[i];
+      const wi = _wBuf[i] * invSum;
+      _wBuf[i] = wi;
+      sq += wi * wi;
     }
-    const gap = Math.abs(1 / sq - targetEss);
+    const ess = 1 / (sq || 1);
+    const gap = Math.abs(ess - targetEss);
     if (gap < bestGap) {
       bestGap = gap;
-      best = Float64Array.from(w);
+      _bestBuf.set(_wBuf.subarray(0, n));
     }
+    return ess;
+  };
+
+  while (lo <= hi) {
+    const mIdx = (lo + hi) >> 1;
+    const ess = evalIdx(mIdx);
+    if (ess < targetEss) lo = mIdx + 1;
+    else hi = mIdx - 1;
   }
-  return best;
+  return _bestBuf.subarray(0, n);
 }
 
 export function createMppiController(spec, evaluator, opts = {}) {
@@ -117,23 +153,44 @@ export function createMppiController(spec, evaluator, opts = {}) {
   let ms = 0;
   let lastN = n;
 
+  const tmpSample = new Float64Array(T);
   async function optimize(g, s0, U) {
     const params = goals[g];
     const hold = holding(params, cfg, s0);
     const k = hold ? cfg.hold_samples : n;
     lastN = k;
-    const { samples, costs } = await evaluator.evaluate(g, s0, U, k, (seed += 1));
-    const w = mppiWeights(costs, cfg.ess);
     const mean = new Float64Array(T);
+    const best = new Float64Array(T);
+    let costs;
     let bi = 0;
-    for (let i = 0; i < k; i += 1) {
-      if (costs[i] < costs[bi]) bi = i;
-      const wi = w[i];
-      if (wi < 1e-12) continue;
-      const off = i * T;
-      for (let t = 0; t < T; t += 1) mean[t] += wi * samples[off + t];
+    if (evaluator.evaluateCosts) {
+      // Fast WebGPU path: only read back costs (40x less GPU->CPU bandwidth) and
+      // reconstruct just the ~100 samples with non-zero weight on CPU.
+      const res = await evaluator.evaluateCosts(g, s0, U, k, (seed += 1));
+      costs = res.costs;
+      const w = mppiWeights(costs, cfg.ess);
+      for (let i = 0; i < k; i += 1) {
+        if (costs[i] < costs[bi]) bi = i;
+        const wi = w[i];
+        if (wi < 1e-9) continue;
+        res.reconstruct(i, tmpSample);
+        for (let t = 0; t < T; t += 1) mean[t] += wi * tmpSample[t];
+      }
+      res.reconstruct(bi, best);
+    } else {
+      const res = await evaluator.evaluate(g, s0, U, k, (seed += 1));
+      costs = res.costs;
+      const samples = res.samples;
+      const w = mppiWeights(costs, cfg.ess);
+      for (let i = 0; i < k; i += 1) {
+        if (costs[i] < costs[bi]) bi = i;
+        const wi = w[i];
+        if (wi < 1e-9) continue;
+        const off = i * T;
+        for (let t = 0; t < T; t += 1) mean[t] += wi * samples[off + t];
+      }
+      best.set(samples.subarray(bi * T, bi * T + T));
     }
-    const best = samples.slice(bi * T, bi * T + T);
     const cm = params.rollout(params.p, params.K, params.P, s0, 0, mean, 0, T);
     const cb = params.rollout(params.p, params.K, params.P, s0, 0, best, 0, T);
     // samples[0] is the unperturbed previous plan.

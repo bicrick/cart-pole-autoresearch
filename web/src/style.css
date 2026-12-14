@@ -615,6 +615,21 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+@media (max-width: 760px) {
+  .goal-picker {
+    width: 100%;
+    justify-content: space-between;
+    gap: 0.45rem;
+  }
+  .goal-slider {
+    width: 110px;
+  }
+  .link-toggle {
+    width: 1.75em;
+    height: 1.75em;
+  }
+}
+
 .goals .text-btn {
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;

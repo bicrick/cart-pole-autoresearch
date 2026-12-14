@@ -34,12 +34,13 @@ MPPI = {
     "noise_beta": 0.7, "ess": 32.0, "n_iters": 1, "gate_in": 0.02, "gate_out": 0.10,
     "rollout_sub": 1, "early_exit": True, "hold_samples": 128, "hold_d": 0.01, "hold_spin": 0.5,
 }
-# full: WebGPU (the quad's 32k replans in ~13 ms on an M2 Pro); lite: phones / CPU workers.
+# full: WebGPU (costs-only readback + binary-search weighting lets fast GPUs run up to 65k
+# and adapt smoothly down to fit the knot budget); lite: phones / CPU workers.
 SAMPLES = {
     1: {"full": 1024, "lite": 512},
-    4: {"full": 32768, "lite": 4096},
-    5: {"full": 32768, "lite": 4096},
-    6: {"full": 32768, "lite": 4096},
+    4: {"full": 65536, "lite": 4096},
+    5: {"full": 65536, "lite": 4096},
+    6: {"full": 65536, "lite": 4096},
 }
 
 
