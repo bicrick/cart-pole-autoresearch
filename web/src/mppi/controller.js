@@ -305,7 +305,13 @@ export function createMppiController(spec, evaluator, opts = {}) {
       return u;
     },
     stats() {
-      return { samples: lastN, ms, workers: evaluator.size, backend: evaluator.backend ?? "workers" };
+      return {
+        samples: lastN,
+        ms,
+        workers: evaluator.size,
+        backend: evaluator.backend ?? "workers",
+        prior: Boolean(goal && priors.get(goal)),
+      };
     },
     /** One replan from `state` with `samples` samples (bench); resolves to wall ms. */
     async timeReplan(state, goalId, samples) {

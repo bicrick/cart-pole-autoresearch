@@ -294,8 +294,8 @@ function updateReadout(state, force, goalId) {
   for (let i = 1; state[`th${i}`] != null; i += 1) parts.push(`θ${i} ${fmt(state[`th${i}`])}`);
   parts.push(`u ${fmt(force, 1)} N`);
   if (loop?.stats && (isRemote(plant) || plant.mppiUrl)) {
-    const { rt, ms, samples, fps, stall } = loop.stats();
-    if (samples) parts.push(`mppi ${samples}`);
+    const { rt, ms, samples, fps, stall, prior } = loop.stats();
+    if (samples) parts.push(`mppi ${samples}${prior ? " + prior" : ""}`);
     parts.push(`${Math.round((rt ?? 0) * 100)}% speed · ${(ms ?? 0).toFixed(0)} ms/plan`);
     if (fps) parts.push(`${Math.round(fps)} fps${stall > 0.005 ? ` · ${Math.round(stall * 100)}% waits` : ""}`);
   }
