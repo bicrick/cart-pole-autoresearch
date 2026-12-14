@@ -1,5 +1,4 @@
 import { createFalloff } from "./falloff.js";
-import { microAssistTorques } from "./physics-nlink.js";
 
 const STIFFNESS = 40;
 const DAMPING = 4;
@@ -88,15 +87,6 @@ export function startLoop({
           break;
         }
         if (acting) force = actor.act(obs, state, goalId);
-        if (acting && constants.jointTorqueLimit > 0) {
-          const assist = microAssistTorques(state, goalId, constants);
-          if (assist) {
-            if (!extraQ) extraQ = assist;
-            else {
-              for (const k of Object.keys(assist)) extraQ[k] = (extraQ[k] ?? 0) + assist[k];
-            }
-          }
-        }
         const manual = control && typeof getManualForce === "function" ? getManualForce() : 0;
         force = Math.max(-fmax, Math.min(fmax, force + manual));
         lastForce = control ? force : 0;

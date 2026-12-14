@@ -38,7 +38,6 @@ export function anchorForce(params, s) {
   });
   const gate = Math.max(0, Math.min(1, (gateOut - d) / (gateOut - gateIn)));
   if (gate === 0) return 0;
-  if (layout.angles.length >= 5) return -gate * (6.0 * s[0] + 3.0 * s[1]);
   let fb = 0;
   for (let i = 0; i < e.length; i += 1) fb += K[i] * e[i];
   return -gate * fb;
