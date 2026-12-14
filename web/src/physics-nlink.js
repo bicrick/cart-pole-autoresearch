@@ -29,6 +29,22 @@ export const QUAD_CONSTANTS = {
   trackWalls: false,
 };
 
+export const PENTA_CONSTANTS = {
+  ...QUAD_CONSTANTS,
+  poleMass5: 0.1,
+  poleLength5: 0.5,
+  jointDamping5: 0.002,
+  nLinks: 5,
+};
+
+export const HEXA_CONSTANTS = {
+  ...PENTA_CONSTANTS,
+  poleMass6: 0.1,
+  poleLength6: 0.5,
+  jointDamping6: 0.002,
+  nLinks: 6,
+};
+
 export const SINGLE_CONSTANTS = {
   cartMass: 1.0,
   poleMass1: 0.1,

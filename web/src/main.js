@@ -101,6 +101,19 @@ function setGoal(goal) {
     btn.classList.toggle("is-active", on);
     btn.setAttribute("aria-pressed", on ? "true" : "false");
   });
+  const slider = goalsNav.querySelector(".goal-slider");
+  if (slider) {
+    const idx = plant.goalIds.indexOf(goal);
+    slider.value = String(idx);
+    const countEl = goalsNav.querySelector(".goal-count");
+    if (countEl) countEl.textContent = `${idx + 1}/${plant.goalIds.length}`;
+    [...goalsNav.querySelectorAll(".link-toggle")].forEach((btn, i) => {
+      const ch = goal[i] || "D";
+      btn.textContent = ch;
+      btn.classList.toggle("is-up", ch === "U");
+      btn.setAttribute("aria-pressed", ch === "U" ? "true" : "false");
+    });
+  }
   if (isRemote(plant) || plant.mppiUrl) {
     policyReady = true;
     setPolicyOn(started);
@@ -122,6 +135,50 @@ function placeGoals() {
 
 function renderGoalButtons() {
   goalsNav.replaceChildren();
+  // For high link counts (5+ links = 32/64+ states), use per-link U/D toggles + a state slider.
+  if (plant.goalIds.length > 16) {
+    const wrap = document.createElement("div");
+    wrap.className = "goal-picker";
+
+    const pills = document.createElement("div");
+    pills.className = "link-toggles";
+    const nLinks = plant.goalIds[0].length;
+    for (let i = 0; i < nLinks; i += 1) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "link-toggle";
+      btn.title = `Toggle link ${i + 1} (U/D)`;
+      btn.addEventListener("click", () => {
+        begin();
+        const chars = currentGoal.split("");
+        chars[i] = chars[i] === "U" ? "D" : "U";
+        setGoal(chars.join(""));
+      });
+      pills.append(btn);
+    }
+
+    const slider = document.createElement("input");
+    slider.type = "range";
+    slider.className = "goal-slider";
+    slider.min = "0";
+    slider.max = String(plant.goalIds.length - 1);
+    slider.step = "1";
+    slider.setAttribute("aria-label", "Target equilibrium");
+    slider.addEventListener("input", () => {
+      begin();
+      const idx = Number(slider.value);
+      if (plant.goalIds[idx]) setGoal(plant.goalIds[idx]);
+    });
+
+    const countEl = document.createElement("span");
+    countEl.className = "goal-count";
+
+    wrap.append(pills, slider, countEl);
+    goalsNav.append(wrap);
+    setGoal(currentGoal);
+    return;
+  }
+
   plant.goalIds.forEach((id, i) => {
     if (i) {
       const dot = document.createElement("span");

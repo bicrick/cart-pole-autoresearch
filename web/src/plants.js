@@ -4,6 +4,8 @@ import { TRIPLE_CONSTANTS, step as stepTriple, observe as observeTriple, tipPosi
 import { GOAL_IDS as TRIPLE_GOALS, atGoal as atTriple, ghostTips as ghostTriple } from "./goals-triple.js";
 import {
   QUAD_CONSTANTS,
+  PENTA_CONSTANTS,
+  HEXA_CONSTANTS,
   SINGLE_CONSTANTS,
   step as stepNlink,
   observe as observeNlink,
@@ -14,6 +16,8 @@ import { goalIds as nlinkGoals, atGoal as atNlink, ghostTips as ghostNlink, equi
 import { HANGING, HANGING_TRIPLE, DOWN_DOUBLE, DOWN_TRIPLE } from "./falloff.js";
 
 const HANGING_QUAD = { ...HANGING_TRIPLE, th4: Math.PI - 0.06, th4d: -0.1 };
+const HANGING_PENTA = { ...HANGING_QUAD, th5: Math.PI + 0.05, th5d: 0.08 };
+const HANGING_HEXA = { ...HANGING_PENTA, th6: Math.PI - 0.04, th6d: -0.06 };
 const HANGING_SINGLE = { x: 0, xd: 0, th1: HANGING.th1, th1d: HANGING.th1d };
 
 function passObs(obs) {
@@ -119,10 +123,46 @@ export const PLANTS = {
     atGoal: atNlink,
     ghostTips: ghostNlink,
   },
+  penta: {
+    id: "penta",
+    label: "penta pendulum",
+    mppiUrl: "/mppi/penta.json",
+    obsDim: 17,
+    defaultGoal: "DDDDU",
+    goalIds: nlinkGoals(5),
+    hanging: HANGING_PENTA,
+    initialState: equilibriumState("DDDDD"),
+    autostart: true,
+    hint: "grab the cart or a joint · drag slider or click link U/D · tab cycle · p controller · a/d shove",
+    touchHint: "drag the cart or a joint · scrub slider or tap U/D",
+    ...nlinkPlant(PENTA_CONSTANTS),
+    normalizeObs: passObs,
+    conditionedObs: passObs,
+    atGoal: atNlink,
+    ghostTips: ghostNlink,
+  },
+  hexa: {
+    id: "hexa",
+    label: "hexa pendulum",
+    mppiUrl: "/mppi/hexa.json",
+    obsDim: 20,
+    defaultGoal: "DDDDDU",
+    goalIds: nlinkGoals(6),
+    hanging: HANGING_HEXA,
+    initialState: equilibriumState("DDDDDD"),
+    autostart: true,
+    hint: "grab the cart or a joint · drag slider or click link U/D · tab cycle · p controller · a/d shove",
+    touchHint: "drag the cart or a joint · scrub slider or tap U/D",
+    ...nlinkPlant(HEXA_CONSTANTS),
+    normalizeObs: passObs,
+    conditionedObs: passObs,
+    atGoal: atNlink,
+    ghostTips: ghostNlink,
+  },
 };
 
 /** Carousel order: by link count. The page opens on the triple. */
-export const PLANT_ORDER = ["single", "double", "triple", "quad"];
+export const PLANT_ORDER = ["single", "double", "triple", "quad", "penta", "hexa"];
 
 export function plantFromHash() {
   const raw = (window.location.hash || "").replace("#", "").toLowerCase();

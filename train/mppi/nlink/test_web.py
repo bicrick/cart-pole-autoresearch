@@ -78,7 +78,7 @@ def main() -> int:
     ns = len(IDX)
     rng = np.random.default_rng(0)
     ok = True
-    for goal in ("U" * n, "DDUU"[:n] if n >= 4 else "D" * n):
+    for goal in ("U" * n, ("D" * (n - 2) + "UU") if n >= 4 else "D" * n):
         g = spec["goals"][goal]
         p = np.array(g["p"])
         scal, links = p[:ns], p[ns:].reshape(5, n)

@@ -460,6 +460,65 @@ body {
   gap: 0.45rem;
 }
 
+/* High link counts (5+ links = 32/64+ states): per-link U/D toggles + state slider. */
+.goal-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  pointer-events: auto;
+}
+
+.link-toggles {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.link-toggle {
+  appearance: none;
+  -webkit-appearance: none;
+  font-family: var(--font-pixel);
+  font-size: 0.78rem;
+  line-height: 1;
+  width: 1.55em;
+  height: 1.55em;
+  padding: 0;
+  border: 1.5px solid var(--rule);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: border-color 0.12s, background 0.12s, color 0.12s;
+}
+
+.link-toggle:hover {
+  border-color: var(--link);
+  color: var(--ink);
+}
+
+.link-toggle.is-up {
+  background: var(--link);
+  border-color: var(--link);
+  color: var(--paper);
+}
+
+.goal-slider {
+  width: 130px;
+  accent-color: var(--link);
+  cursor: pointer;
+}
+
+.goal-count {
+  font-family: var(--font-pixel);
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+  min-width: 3.4em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 .goals .text-btn {
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;

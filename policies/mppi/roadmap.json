@@ -1,15 +1,15 @@
 {
-  "updated_at": "2026-12-14T00:27:00Z",
+  "updated_at": "2026-12-14T00:45:00Z",
   "branch": "feat/mppi-guided-nlink",
   "pod": {
     "id": "xemo35y3zcot2l",
     "gpu": "RTX 4090 (24 GB)",
     "cost_per_hr": 0.89,
-    "status": "RUNNING"
+    "status": "TERMINATED"
   },
   "current_focus": {
-    "title": "Phase 2B — 5-Link & 6-Link High-Power Frontier Sweep on RTX 4090",
-    "detail": "Phase 2 settled surrogate dynamics conclusively: exact CUDA Cholesky is 23x faster (2.90 vs 66.83 ms/replan) and 100% vs 0% on DDUU (0.74 rad chaotic drift at 1.27s). Now sweeping 5-link (32 states) and 6-link (64 states) across force limits (40/80/120 N) on the 4090 before exporting to WebGPU + slider UX."
+    "title": "Phase 3 — Local Dev Site Live with 5-Link (#penta, 32 states) & 6-Link (#hexa, 64 states) + Slider UX",
+    "detail": "Exported penta.json (32 goals) & hexa.json (64 goals), verified 1e-15 Python<->JS parity on n=5 and n=6, built the state slider + per-link U/D toggle picker, terminated RunPod pod to pause billing, and launched local Vite dev server on http://localhost:5173."
   },
   "training_curves": [
     {

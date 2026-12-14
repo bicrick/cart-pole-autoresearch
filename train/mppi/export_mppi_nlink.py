@@ -23,9 +23,9 @@ from mppi.nlink.goals import goal_ids
 from mppi.nlink.plant import NLinkPlant
 
 ROOT = Path(__file__).resolve().parents[2]
-NAMES = {1: "single", 2: "double", 3: "triple", 4: "quad"}
+NAMES = {1: "single", 2: "double", 3: "triple", 4: "quad", 5: "penta", 6: "hexa"}
 # double.json / triple.json are the hand-written kernels' specs; never overwrite them.
-OUTPUTS = {1: "single", 4: "quad"}
+OUTPUTS = {1: "single", 4: "quad", 5: "penta", 6: "hexa"}
 
 # From the L4 sweep (policies/mppi/quad): 1.25 s horizon, sigma 8 / 25 N at 40 N.
 HORIZON_S = 1.25
@@ -38,6 +38,8 @@ MPPI = {
 SAMPLES = {
     1: {"full": 1024, "lite": 512},
     4: {"full": 32768, "lite": 4096},
+    5: {"full": 32768, "lite": 4096},
+    6: {"full": 32768, "lite": 4096},
 }
 
 
