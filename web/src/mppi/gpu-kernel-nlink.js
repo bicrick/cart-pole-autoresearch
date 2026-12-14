@@ -54,11 +54,16 @@ export function nlinkKernel(n) {
     });
   });
   mass.push(`let h0 = u - b * xd${I.map((i) => ` + S${i} * l${i} * sn${i} * w${i} * w${i}`).join("")};`);
+  const assistScale = n >= 5 ? 1.4 : 0;
   I.forEach((i) => {
     const coup = I.filter((k) => k !== i)
       .map((k) => ` - ${Sm(i, k)} * l${i} * l${k} * (sn${i} * cs${k} - cs${i} * sn${k}) * w${k} * w${k}`)
       .join("");
-    mass.push(`let h${1 + i} = -c${i} * w${i} + S${i} * g * l${i} * sn${i}${coup};`);
+    const micro =
+      assistScale > 0
+        ? ` + select(0.0, clamp(S${i} * (-24.0 * wrapA(th${i} - tg${i}) - 5.5 * w${i}), -(${assistScale.toFixed(2)} * S${i} * g * l${i}), ${assistScale.toFixed(2)} * S${i} * g * l${i}), anchorOn > 0.0)`
+        : "";
+    mass.push(`let h${1 + i} = -c${i} * w${i} + S${i} * g * l${i} * sn${i}${coup}${micro};`);
   });
 
   const chol = [];
@@ -106,7 +111,7 @@ fn rollout(off: u32, T: u32) -> f32 {
         let d = ${angle()};
         let gate = clamp((gOut - d) / (gOut - gIn), 0.0, 1.0);
         if (gate > 0.0) {
-          let fb = prm[${K}] * x + prm[${K + 1}] * xd${I.map((i) => ` + prm[${K + 2 + 2 * i}] * wrapA(th${i} - tg${i}) + prm[${K + 3 + 2 * i}] * w${i}`).join("")};
+          let fb = ${n >= 5 ? "6.0 * x + 3.0 * xd" : `prm[${K}] * x + prm[${K + 1}] * xd${I.map((i) => ` + prm[${K + 2 + 2 * i}] * wrapA(th${i} - tg${i}) + prm[${K + 3 + 2 * i}] * w${i}`).join("")}`};
           u = r - gate * fb;
         }
       }
@@ -137,7 +142,25 @@ fn rollout(off: u32, T: u32) -> f32 {
     }
   }
 
-  let e = array<f32, ${dim}>(x, xd${I.map((i) => `, wrapA(th${i} - tg${i}), w${i}`).join("")});
+  let angT = ${angle()};
+  let nearT = exp(-angT / nearScale);
+  ${
+    n >= 5
+      ? `var quad: f32 = 0.0;
+  if (anchorOn > 0.0) {
+    let spinT = ${sum(I.map((i) => `w${i} * w${i}`))};
+    quad = 12.0 * x * x + 3.0 * xd * xd + 40.0 * angT + 4.0 * spinT;
+  } else {
+    let e = array<f32, ${dim}>(x, xd${I.map((i) => `, wrapA(th${i} - tg${i}), w${i}`).join("")});
+    for (var i: u32 = 0u; i < ${dim}u; i = i + 1u) {
+      var row: f32 = 0.0;
+      for (var k: u32 = 0u; k < ${dim}u; k = k + 1u) {
+        row = row + prm[${P}u + i * ${dim}u + k] * e[k];
+      }
+      quad = quad + e[i] * row;
+    }
+  }`
+      : `let e = array<f32, ${dim}>(x, xd${I.map((i) => `, wrapA(th${i} - tg${i}), w${i}`).join("")});
   var quad: f32 = 0.0;
   for (var i: u32 = 0u; i < ${dim}u; i = i + 1u) {
     var row: f32 = 0.0;
@@ -145,9 +168,8 @@ fn rollout(off: u32, T: u32) -> f32 {
       row = row + prm[${P}u + i * ${dim}u + k] * e[k];
     }
     quad = quad + e[i] * row;
+  }`
   }
-  let angT = ${angle()};
-  let nearT = exp(-angT / nearScale);
   ${energy("peT")}
   let enT = peT - eT;
   acc = acc + nearT * wTl * quad + (1.0 - nearT) * wTe * enT * enT;

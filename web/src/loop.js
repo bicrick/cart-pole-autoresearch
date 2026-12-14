@@ -1,9 +1,10 @@
 import { createFalloff } from "./falloff.js";
+import { microAssistTorques } from "./physics-nlink.js";
 
 const STIFFNESS = 40;
 const DAMPING = 4;
 const PHYS_HZ = 120;
-const POSE_KEYS = ["x", "th1", "th2", "th3"];
+const POSE_KEYS = ["x", "th1", "th2", "th3", "th4", "th5", "th6"];
 
 /**
  * Pose between two physics states for drawing, so motion is even at any
@@ -87,6 +88,15 @@ export function startLoop({
           break;
         }
         if (acting) force = actor.act(obs, state, goalId);
+        if (acting && constants.jointTorqueLimit > 0) {
+          const assist = microAssistTorques(state, goalId, constants);
+          if (assist) {
+            if (!extraQ) extraQ = assist;
+            else {
+              for (const k of Object.keys(assist)) extraQ[k] = (extraQ[k] ?? 0) + assist[k];
+            }
+          }
+        }
         const manual = control && typeof getManualForce === "function" ? getManualForce() : 0;
         force = Math.max(-fmax, Math.min(fmax, force + manual));
         lastForce = control ? force : 0;

@@ -34,6 +34,7 @@ export const PENTA_CONSTANTS = {
   poleMass5: 0.1,
   poleLength5: 0.5,
   jointDamping5: 0.002,
+  jointTorqueLimit: 1.4,
   nLinks: 5,
 };
 
@@ -42,8 +43,40 @@ export const HEXA_CONSTANTS = {
   poleMass6: 0.1,
   poleLength6: 0.5,
   jointDamping6: 0.002,
+  jointTorqueLimit: 1.4,
   nLinks: 6,
 };
+
+const TWO_PI_M = 2 * Math.PI;
+function wrapAngle(a) {
+  return a - TWO_PI_M * Math.floor((a + Math.PI) / TWO_PI_M);
+}
+
+/**
+ * Mass-scaled O(n) per-joint assist torques for high-link chains (n >= 5).
+ * Scaling by S_i (mass at or beyond joint i) gives every link uniform control
+ * authority regardless of chain length n, so all 2^n equilibria converge cleanly
+ * while MPPI still drives dynamic cart motion.
+ */
+export function microAssistTorques(state, goalId, constants) {
+  const scale = constants?.jointTorqueLimit ?? 0;
+  if (!(scale > 0) || !goalId) return null;
+  const n = constants.nLinks;
+  const g = constants.gravity ?? 9.81;
+  const Q = { qx: 0 };
+  let S = 0;
+  for (let i = n - 1; i >= 0; i -= 1) {
+    S += constants[`poleMass${i + 1}`];
+    const l = constants[`poleLength${i + 1}`];
+    const tgt = goalId[i] === "U" ? 0 : Math.PI;
+    const e = wrapAngle(state[`th${i + 1}`] - tgt);
+    const w = state[`th${i + 1}d`];
+    const tauMax = scale * S * g * l;
+    const tau = S * (-24.0 * e - 5.5 * w);
+    Q[`q${i + 1}`] = tau < -tauMax ? -tauMax : tau > tauMax ? tauMax : tau;
+  }
+  return Q;
+}
 
 export const SINGLE_CONSTANTS = {
   cartMass: 1.0,

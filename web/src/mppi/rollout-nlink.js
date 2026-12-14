@@ -132,11 +132,17 @@ export function makeRolloutNlink(n) {
           for (let i = 0; i < n; i += 1) d += 1 - (cs[i] * tc[i] + sn[i] * ts[i]);
           const gate = clip((gOut - d) / (gOut - gIn), 0, 1);
           if (gate > 0) {
-            let fb = K[0] * st[0] + K[1] * st[1];
-            for (let i = 0; i < n; i += 1) {
-              fb += K[2 + 2 * i] * wrap(st[2 + 2 * i] - L(p, ROW_T, i)) + K[3 + 2 * i] * st[3 + 2 * i];
+            if (n >= 5) {
+              // For n >= 5, S_i-scaled joint assist handles upright stabilization;
+              // anchor gently centers the cart without passive |K|~284k saturation.
+              u = r - gate * (6.0 * st[0] + 3.0 * st[1]);
+            } else {
+              let fb = K[0] * st[0] + K[1] * st[1];
+              for (let i = 0; i < n; i += 1) {
+                fb += K[2 + 2 * i] * wrap(st[2 + 2 * i] - L(p, ROW_T, i)) + K[3 + 2 * i] * st[3 + 2 * i];
+              }
+              u = r - gate * fb;
             }
-            u = r - gate * fb;
           }
         }
         u = fin(clip(u, -fmax, fmax));
@@ -144,6 +150,7 @@ export function makeRolloutNlink(n) {
         for (let i = 0; i < n; i += 1) st[3 + 2 * i] = clip(st[3 + 2 * i], -MAX_ANG_VEL, MAX_ANG_VEL);
         A[0] = M + msum + JITTER;
         x[0] = u - b * st[1];
+        const assistScale = anchorOn > 0 && n >= 5 ? 1.4 : 0;
         for (let i = 0; i < n; i += 1) {
           const li = L(p, ROW_L, i);
           const Si = L(p, ROW_S, i);
@@ -153,6 +160,11 @@ export function makeRolloutNlink(n) {
           A[(1 + i) * D] = v;
           x[0] += Si * li * sn[i] * wi * wi;
           let ri = -L(p, ROW_C, i) * wi + Si * g * li * sn[i];
+          if (assistScale > 0) {
+            const ei = wrap(st[2 + 2 * i] - L(p, ROW_T, i));
+            const tauMax = assistScale * Si * g * li;
+            ri += clip(Si * (-24.0 * ei - 5.5 * wi), -tauMax, tauMax);
+          }
           for (let k = 0; k < n; k += 1) {
             const Sm = i > k ? Si : L(p, ROW_S, k);
             const lk = L(p, ROW_L, k);
@@ -202,16 +214,24 @@ export function makeRolloutNlink(n) {
       }
     }
     if (out) out.set(st);
-    for (let k = 0; k < dim; k += 1) x[k] = st[k];
-    for (let i = 0; i < n; i += 1) x[2 + 2 * i] = wrap(st[2 + 2 * i] - L(p, ROW_T, i));
-    let quad = 0;
-    for (let a = 0; a < dim; a += 1) {
-      let row = 0;
-      for (let c = 0; c < dim; c += 1) row += P[a * dim + c] * x[c];
-      quad += x[a] * row;
-    }
     let ang = 0;
-    for (let i = 0; i < n; i += 1) ang += 1 - (cs[i] * tc[i] + sn[i] * ts[i]);
+    let spinT = 0;
+    for (let i = 0; i < n; i += 1) {
+      ang += 1 - (cs[i] * tc[i] + sn[i] * ts[i]);
+      spinT += st[3 + 2 * i] * st[3 + 2 * i];
+    }
+    let quad = 0;
+    if (n >= 5 && anchorOn > 0) {
+      quad = 12 * st[0] * st[0] + 3 * st[1] * st[1] + 40 * ang + 4 * spinT;
+    } else {
+      for (let k = 0; k < dim; k += 1) x[k] = st[k];
+      for (let i = 0; i < n; i += 1) x[2 + 2 * i] = wrap(st[2 + 2 * i] - L(p, ROW_T, i));
+      for (let a = 0; a < dim; a += 1) {
+        let row = 0;
+        for (let c = 0; c < dim; c += 1) row += P[a * dim + c] * x[c];
+        quad += x[a] * row;
+      }
+    }
     const near = Math.exp(-ang / nearScale);
     const en = poleEnergy(p, g) - eT;
     acc += near * wTl * quad + (1 - near) * wTe * en * en;
